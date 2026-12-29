@@ -1,0 +1,235 @@
+name: Build Google Play AAB
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - 'project.godot'
+      - 'icon.png'
+      - 'scenes/**'
+      - 'scripts/**'
+      - 'data/**'
+      - 'assets/**'
+      - '.github/workflows/build-android-aab.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  android-aab:
+    name: Export APEXLINE Google Play AAB (API 36 + 16KB)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    env:
+      GODOT_VERSION: 4.7.2
+      GODOT_RELEASE: 4.7.2-stable
+      GODOT_TEMPLATE_DIR: 4.7.2.stable
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Cache Godot 4.7.2 binary and Android Gradle template
+        id: godot-aab-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            /tmp/godot472-bin
+            ~/.local/share/godot/export_templates/${{ env.GODOT_TEMPLATE_DIR }}
+          key: godot-${{ env.GODOT_RELEASE }}-aab-templates-v1
+
+      - name: Download Godot 4.7.2 and Export Templates
+        if: steps.godot-aab-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p /tmp/godot472-bin ~/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}
+          echo "Downloading Godot 4.7.2 editor binary..."
+          curl -sL -o /tmp/godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_RELEASE}/Godot_v${GODOT_RELEASE}_linux.x86_64.zip"
+          unzip -oq /tmp/godot.zip -d /tmp/godot472-bin
+          mv /tmp/godot472-bin/Godot_v${GODOT_RELEASE}_linux.x86_64 /tmp/godot472-bin/godot
+          chmod +x /tmp/godot472-bin/godot
+          rm -f /tmp/godot.zip
+
+          echo "Downloading Godot 4.7.2 Android export templates..."
+          curl -sL -o /tmp/templates.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_RELEASE}/Godot_v${GODOT_RELEASE}_export_templates.tpz"
+          unzip -oq /tmp/templates.tpz "templates/android_source.zip" "templates/android_debug.apk" "templates/android_release.apk" "templates/version.txt" -d /tmp/tpl_extract
+          mv /tmp/tpl_extract/templates/* ~/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}/
+          rm -rf /tmp/templates.tpz /tmp/tpl_extract
+          ls -lh ~/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}/
+
+      - name: Cache Gradle packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-godot-${{ env.GODOT_RELEASE }}-v1
+
+      - name: Install Android SDK 36 & restore permanent upload keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          echo "ANDROID_HOME=${ANDROID_HOME:-$ANDROID_SDK_ROOT}" >> $GITHUB_ENV
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          echo "Using Android SDK at: $SDK_ROOT"
+          yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-36" "build-tools;36.1.0" > /dev/null
+
+          mkdir -p ~/.android ~/.config/godot
+          KEYSTORE="$HOME/.android/apexline-release.keystore"
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "ERROR: ANDROID_KEYSTORE_BASE64 secret is missing!"
+            exit 1
+          fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE"
+          keytool -list -keystore "$KEYSTORE" -storepass "$ANDROID_KEYSTORE_PASS" -alias "$ANDROID_KEY_ALIAS" | grep -E "Alias|SHA-256|Valid" || true
+          echo "RELEASE_KEYSTORE=$KEYSTORE" >> $GITHUB_ENV
+
+      - name: Install Android Gradle build template & write export preset
+        env:
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          rm -rf android
+          mkdir -p android/build
+          unzip -oq ~/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}/android_source.zip -d android/build
+          echo -n "${GODOT_TEMPLATE_DIR}" > android/.build_version
+
+          VERSION_CODE=$((100 + ${{ github.run_number }}))
+          VERSION_NAME="1.0.${{ github.run_number }}"
+          echo "VERSION_CODE=${VERSION_CODE}" >> $GITHUB_ENV
+          echo "VERSION_NAME=${VERSION_NAME}" >> $GITHUB_ENV
+
+          cat <<EOF > ~/.config/godot/editor_settings-4.7.tres
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/java_sdk_path = "${JAVA_HOME}"
+          export/android/android_sdk_path = "${ANDROID_HOME}"
+          export/android/debug_keystore = "${RELEASE_KEYSTORE}"
+          export/android/debug_keystore_user = "${ANDROID_KEY_ALIAS}"
+          export/android/debug_keystore_pass = "${ANDROID_KEYSTORE_PASS}"
+          EOF
+
+          cat <<EOF > export_presets.cfg
+          [preset.0]
+
+          name="Android Play Store"
+          platform="Android"
+          runnable=true
+          dedicated_server=false
+          custom_features=""
+          export_filter="all_resources"
+          include_filter=""
+          exclude_filter=".github/*,README.md,build/*,android/*"
+          export_path="build/apexline.aab"
+          encryption_include_filters=""
+          encryption_exclude_filters=""
+          encrypt_pck=false
+          encrypt_directory=false
+
+          [preset.0.options]
+
+          custom_template/debug=""
+          custom_template/release=""
+          gradle_build/use_gradle_build=true
+          gradle_build/export_format=1
+          gradle_build/min_sdk="24"
+          gradle_build/target_sdk="36"
+          architectures/armeabi-v7a=false
+          architectures/arm64-v8a=true
+          architectures/x86=false
+          architectures/x86_64=false
+          version/code=${VERSION_CODE}
+          version/name="${VERSION_NAME}"
+          package/unique_name="com.sahir.apexline"
+          package/name="APEXLINE"
+          package/signed=true
+          package/app_category=2
+          package/retain_data_on_uninstall=false
+          package/exclude_from_recents=false
+          package/show_in_android_tv=false
+          package/show_in_app_library=true
+          package/show_as_launcher_app=false
+          launcher_icons/main_192x192="res://assets/icons/icon_192.png"
+          launcher_icons/adaptive_foreground_432x432="res://assets/icons/icon_adaptive_fg_432.png"
+          launcher_icons/adaptive_background_432x432="res://assets/icons/icon_adaptive_bg_432.png"
+          screen/immersive_mode=true
+          screen/support_small=true
+          screen/support_normal=true
+          screen/support_large=true
+          screen/support_xlarge=true
+          keystore/debug="${RELEASE_KEYSTORE}"
+          keystore/debug_user="${ANDROID_KEY_ALIAS}"
+          keystore/debug_password="${ANDROID_KEYSTORE_PASS}"
+          keystore/release="${RELEASE_KEYSTORE}"
+          keystore/release_user="${ANDROID_KEY_ALIAS}"
+          keystore/release_password="${ANDROID_KEY_PASS}"
+          EOF
+
+      - name: Import Godot 4.7.2 project assets
+        run: |
+          /tmp/godot472-bin/godot --headless --path . --import --quit
+
+      - name: Export signed Play Store AAB
+        run: |
+          mkdir -p build
+          /tmp/godot472-bin/godot --headless --path . --export-release "Android Play Store" build/apexline.aab
+          ls -lh build/apexline.aab
+
+      - name: Verify AAB signature, Play Store manifest (API 36), and 16KB ELF alignment
+        run: |
+          echo "=== jarsigner verify ==="
+          jarsigner -verify build/apexline.aab | head -n 15
+
+          echo "=== Download bundletool ==="
+          curl -sL -o /tmp/bundletool.jar "https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar"
+
+          echo "=== bundletool validate ==="
+          java -jar /tmp/bundletool.jar validate --bundle=build/apexline.aab
+
+          echo "=== bundletool dump manifest ==="
+          java -jar /tmp/bundletool.jar dump manifest --bundle=build/apexline.aab | head -n 45
+
+          echo "=== Check 16KB LOAD alignment on arm64-v8a .so libs ==="
+          rm -rf /tmp/aab_so && mkdir -p /tmp/aab_so
+          unzip -oq build/apexline.aab "base/lib/arm64-v8a/*.so" -d /tmp/aab_so
+          for so in /tmp/aab_so/base/lib/arm64-v8a/*.so; do
+            echo "--- $(basename "$so") ---"
+            readelf -l "$so" | grep LOAD | head -n 4
+          done
+          rm -rf /tmp/aab_so /tmp/bundletool.jar
+
+          echo "=== sha256 ==="
+          SHA=$(sha256sum build/apexline.aab | awk '{print $1}')
+          echo "AAB_SHA256=$SHA" >> $GITHUB_ENV
+          echo "SHA256: $SHA"
+
+      - name: Upload AAB as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: apexline-playstore-aab
+          path: build/apexline.aab
+          retention-days: 30
+
+      - name: Publish direct AAB Release download link for Play Console upload
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="latest-aab"
+          gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$TAG" build/apexline.aab \
+            --title "APEXLINE Google Play AAB v${VERSION_NAME} (API 36 + 16KB)" \
+            --notes "Google Play Console ready signed Android App Bundle (v${VERSION_NAME}, versionCode ${VERSION_CODE}, targetSdk 36 / Android 16, minSdk 24, arm64-v8a, 16 KB page-size aligned via Godot 4.7.2). Signed with the permanent APEXLINE upload keystore. SHA-256: ${AAB_SHA256}" \
+            --latest=false
