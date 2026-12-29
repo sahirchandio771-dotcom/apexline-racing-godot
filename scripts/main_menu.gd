@@ -49,10 +49,10 @@ func _setup_showcase_cars() -> void:
 	_hero_car.rotation.y = PI * 0.56 # angled cleanly toward camera like Screenshot 2!
 	add_child(_hero_car)
 
-	# Dark rival Porsche behind on left side of asphalt (exact Screenshot 2 composition!)
+	# Dark rival Ferrari behind on left side of asphalt (4.5x fewer triangles = instant load!)
 	var rx := sx + 40.0
 	var ry := _road_y(rx)
-	var rival_built := CarVisualLoader.build_car_visual("porsche", Color(0.14, 0.16, 0.20, 1.0), false)
+	var rival_built := CarVisualLoader.build_car_visual("ferrari", Color(0.14, 0.16, 0.20, 1.0), false)
 	_rival_car = rival_built["root"]
 	_rival_car.position = Vector3(rx, ry, cz - 3.6)
 	_rival_car.rotation.y = PI * 0.50

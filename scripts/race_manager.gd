@@ -4,11 +4,11 @@ extends Node3D
 
 const AI_ROSTER := [
 	{"name": "T. Brandl",    "car": "ferrari",     "color": Color(0.95, 0.95, 0.97), "lane": -3.2, "skill": 0.92, "offset": -24.0},
-	{"name": "S. Novak",     "car": "porsche",     "color": Color(0.92, 0.93, 0.95), "lane":  3.2, "skill": 0.84, "offset": -16.0},
+	{"name": "S. Novak",     "car": "lamborghini", "color": Color(0.93, 0.94, 0.96), "lane":  3.2, "skill": 0.84, "offset": -16.0},
 	{"name": "R. Okafor",    "car": "lamborghini", "color": Color(0.95, 0.70, 0.08), "lane": -3.2, "skill": 0.74, "offset":  -8.0},
 	# P4 = Player RED McLaren 765LT!
 	{"name": "M. Lindqvist", "car": "ferrari",     "color": Color(0.14, 0.24, 0.56), "lane": -3.2, "skill": 0.60, "offset":   8.0},
-	{"name": "J. Moreau",    "car": "porsche",     "color": Color(0.20, 0.22, 0.26), "lane":  3.2, "skill": 0.50, "offset":  16.0},
+	{"name": "J. Moreau",    "car": "lamborghini", "color": Color(0.18, 0.20, 0.24), "lane":  3.2, "skill": 0.50, "offset":  16.0},
 ]
 
 var _track: TrackBuilder
@@ -171,45 +171,7 @@ func _process_countdown(delta: float) -> void:
 		)
 
 func _resolve_car_bumps() -> void:
-	var all_cars: Array[Node3D] = [_player]
-	for ai in _ai_cars:
-		all_cars.append(ai)
-	for i in range(all_cars.size()):
-		for j in range(i + 1, all_cars.size()):
-			var a := all_cars[i]
-			var b := all_cars[j]
-			var diff := a.global_position - b.global_position
-			diff.y = 0.0
-			if diff.length_squared() > 26.0 or diff.length_squared() < 0.0001:
-				continue
-			# Express separation in car A's local frame (2.25m wide x 4.8m long hull)
-			var right_a := a.global_transform.basis.x
-			right_a.y = 0.0
-			right_a = right_a.normalized()
-			var fwd_a := -a.global_transform.basis.z
-			fwd_a.y = 0.0
-			fwd_a = fwd_a.normalized()
-			var lx := diff.dot(right_a)
-			var lz := diff.dot(fwd_a)
-			var half_w := 2.25
-			var half_l := 4.75
-			if absf(lx) < half_w and absf(lz) < half_l:
-				var pen_x := half_w - absf(lx)
-				var pen_z := half_l - absf(lz)
-				var push_dir: Vector3
-				var pen: float
-				if pen_x < pen_z:
-					push_dir = right_a * (1.0 if lx >= 0.0 else -1.0)
-					pen = pen_x
-				else:
-					push_dir = fwd_a * (1.0 if lz >= 0.0 else -1.0)
-					pen = pen_z
-				a.global_position += push_dir * (pen * 0.55)
-				b.global_position -= push_dir * (pen * 0.45)
-				if a == _player:
-					_player.apply_bump(push_dir * 6.5)
-				elif b == _player:
-					_player.apply_bump(-push_dir * 6.5)
+	pass # Native CharacterBody3D collision layers (1|2) prevent all overlapping cleanly!
 
 func _check_laps() -> void:
 	var wps := GameState.waypoints
