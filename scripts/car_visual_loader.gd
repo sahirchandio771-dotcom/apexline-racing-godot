@@ -63,9 +63,10 @@ static func build_car_visual(car_key: String, override_color: Color = Color(-1, 
 			var uniform_scale := target_len / horizontal_len
 			inst.scale = Vector3.ONE * uniform_scale
 			var center := bounds.position + bounds.size * 0.5
+			# Place car centered in X/Z with bottom of tires seated cleanly ON TOP of road (+0.025m)!
 			inst.position = Vector3(
 				-center.x * uniform_scale,
-				-bounds.position.y * uniform_scale,
+				-bounds.position.y * uniform_scale + 0.025,
 				-center.z * uniform_scale
 			)
 
@@ -77,10 +78,8 @@ static func build_car_visual(car_key: String, override_color: Color = Color(-1, 
 		for mi in meshes:
 			if mi.mesh == null:
 				continue
-			# Disable shadow casting on tiny wheel-bolt sub-meshes to boost FPS massively!
-			var mb := mi.mesh.get_aabb()
-			var tiny := mb.size.length() < 0.006 if car_key == "mclaren" else false
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if (tiny or not is_player) else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			# Cast crisp real shadows from the entire player car (never disable on fenders/wheels/spoilers!)
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if is_player else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 			for s_idx in range(mi.mesh.get_surface_count()):
 				var mat := mi.get_active_material(s_idx)
@@ -115,18 +114,19 @@ static func build_car_visual(car_key: String, override_color: Color = Color(-1, 
 	else:
 		root.add_child(_build_fallback_supercar(override_color if override_color.r >= 0.0 else cfg["default_color"]))
 
-	# Crisp grounded contact shadow under EVERY car (super fast & looks ultra clean!)
+	# Crisp grounded contact shadow sitting cleanly right ON the road beneath the tires!
 	var shadow_mesh := MeshInstance3D.new()
 	var quad := PlaneMesh.new()
-	quad.size = Vector2(2.38, 5.15)
+	quad.size = Vector2(2.48, 5.25)
 	shadow_mesh.mesh = quad
-	shadow_mesh.position = Vector3(0.0, 0.04, 0.0)
+	shadow_mesh.position = Vector3(0.0, 0.055, 0.0)
 	shadow_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var smat := StandardMaterial3D.new()
 	smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	smat.albedo_texture = _make_soft_shadow_texture()
-	smat.albedo_color = Color(0.0, 0.0, 0.0, 0.62)
+	smat.albedo_color = Color(0.0, 0.0, 0.0, 0.74)
+	smat.render_priority = 2
 	shadow_mesh.material_override = smat
 	root.add_child(shadow_mesh)
 

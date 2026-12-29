@@ -28,18 +28,28 @@ func setup(spawn_pos: Vector3, spawn_heading: float, dname: String, car_key: Str
 	collision_mask = 1 | 2    # Collide solidly with World/Walls (1) AND all Cars (2)!
 	motion_mode = CharacterBody3D.MOTION_MODE_GROUNDED
 	up_direction = Vector3.UP
-	floor_max_angle = deg_to_rad(42.0)
-	floor_snap_length = 0.85
-	safe_margin = 0.06
+	floor_max_angle = deg_to_rad(45.0)
+	floor_snap_length = 0.75
+	safe_margin = 0.04
 
-	var cs := CollisionShape3D.new()
+	# Rounded lower glide capsule flush at y = 0.00m (AI tires NEVER sink into the road!)
+	var glide_cs := CollisionShape3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.50
+	cap.height = 4.20
+	glide_cs.shape = cap
+	glide_cs.rotation.x = PI * 0.5
+	glide_cs.position = Vector3(0.0, 0.50, 0.0)
+	add_child(glide_cs)
+
+	var body_cs := CollisionShape3D.new()
 	var hull := BoxShape3D.new()
-	hull.size = Vector3(1.94, 1.02, 4.44)
-	cs.shape = hull
-	cs.position = Vector3(0.0, 0.72, 0.0)
-	add_child(cs)
+	hull.size = Vector3(1.94, 0.72, 4.44)
+	body_cs.shape = hull
+	body_cs.position = Vector3(0.0, 0.86, 0.0)
+	add_child(body_cs)
 
-	global_position = spawn_pos + Vector3(0.0, 0.15, 0.0)
+	global_position = spawn_pos + Vector3(0.0, 0.20, 0.0)
 	_heading = spawn_heading
 	rotation = Vector3(0.0, _heading, 0.0)
 	driver_name = dname

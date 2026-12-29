@@ -67,9 +67,9 @@ func _setup_sky_and_lighting() -> void:
 	sun.light_color = Color(1.0, 0.96, 0.89)
 	sun.light_energy = 2.15
 	sun.shadow_enabled = GameState.graphics_quality >= 1
-	sun.shadow_bias = 0.05
-	sun.shadow_normal_bias = 1.4
-	sun.directional_shadow_max_distance = 120.0
+	sun.shadow_bias = 0.02
+	sun.shadow_normal_bias = 0.6
+	sun.directional_shadow_max_distance = 95.0
 	sun.rotation_degrees = Vector3(-36.0, -142.0, 0.0)
 	add_child(sun)
 
@@ -87,8 +87,9 @@ func _load_monza_glb(add_collision: bool) -> void:
 	var meshes: Array[MeshInstance3D] = []
 	_collect_meshes(track_inst, meshes)
 
-	# Build ONE combined solid StaticBody3D (10x faster loading & backface_collision=true so NO tunneling!)
-	var combined_faces := PackedVector3Array()
+	# Split into smooth one-sided ROAD faces (zero snagging!) and solid double-sided WALL faces!
+	var road_faces := PackedVector3Array()
+	var wall_faces := PackedVector3Array()
 
 	for mi in meshes:
 		var nm := mi.name
@@ -97,7 +98,6 @@ func _load_monza_glb(add_collision: bool) -> void:
 			mi.visible = false
 			continue
 
-		# Crisp foliage alpha-scissor (avoid black box leaves)
 		if mi.mesh != null:
 			for s_idx in range(mi.mesh.get_surface_count()):
 				var mat := mi.get_active_material(s_idx)
@@ -116,7 +116,6 @@ func _load_monza_glb(add_collision: bool) -> void:
 				is_foliage = true
 				break
 
-		# Keep shadows off huge ground planes/far foliage for smooth FPS
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if is_foliage else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
 		if add_collision and not is_foliage and mi.mesh != null:
@@ -124,23 +123,48 @@ func _load_monza_glb(add_collision: bool) -> void:
 			if faces.size() < 3:
 				continue
 			var xf := mi.global_transform
-			var base_i := combined_faces.size()
-			combined_faces.resize(base_i + faces.size())
-			for k in range(faces.size()):
-				combined_faces[base_i + k] = xf * faces[k]
+			for k in range(0, faces.size() - 2, 3):
+				var a: Vector3 = xf * faces[k]
+				var b: Vector3 = xf * faces[k + 1]
+				var c: Vector3 = xf * faces[k + 2]
+				var nrm := (b - a).cross(c - a)
+				if nrm.length_squared() < 0.00001:
+					continue
+				nrm = nrm.normalized()
+				if absf(nrm.y) >= 0.58:
+					# Keep upward-facing road/ground triangles only (smooth driving, zero inverted traps!)
+					if nrm.y < 0.0:
+						road_faces.append(a); road_faces.append(c); road_faces.append(b)
+					else:
+						road_faces.append(a); road_faces.append(b); road_faces.append(c)
+				else:
+					wall_faces.append(a); wall_faces.append(b); wall_faces.append(c)
 
-	if add_collision and combined_faces.size() >= 3:
-		var sb := StaticBody3D.new()
-		sb.name = "MonzaSolidCollision"
-		sb.collision_layer = 1
-		sb.collision_mask = 0
-		var cs := CollisionShape3D.new()
-		var shape := ConcavePolygonShape3D.new()
-		shape.backface_collision = true # CRITICAL: stops cars from EVER passing through single-sided walls!
-		shape.set_faces(combined_faces)
-		cs.shape = shape
-		sb.add_child(cs)
-		add_child(sb)
+	if add_collision and road_faces.size() >= 3:
+		var road_sb := StaticBody3D.new()
+		road_sb.name = "MonzaRoadCollision"
+		road_sb.collision_layer = 1
+		road_sb.collision_mask = 0
+		var rcs := CollisionShape3D.new()
+		var rshape := ConcavePolygonShape3D.new()
+		rshape.backface_collision = false # smooth road gliding!
+		rshape.set_faces(road_faces)
+		rcs.shape = rshape
+		road_sb.add_child(rcs)
+		add_child(road_sb)
+
+	if add_collision and wall_faces.size() >= 3:
+		var wall_sb := StaticBody3D.new()
+		wall_sb.name = "MonzaWallCollision"
+		wall_sb.collision_layer = 1
+		wall_sb.collision_mask = 0
+		var wcs := CollisionShape3D.new()
+		var wshape := ConcavePolygonShape3D.new()
+		wshape.backface_collision = true # solid walls from BOTH sides!
+		wshape.set_faces(wall_faces)
+		wcs.shape = wshape
+		wall_sb.add_child(wcs)
+		add_child(wall_sb)
 
 	track_loaded = true
 

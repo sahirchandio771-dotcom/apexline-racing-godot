@@ -12,9 +12,9 @@ extends CharacterBody3D
 const MAX_SPEED_KMH := 196.0
 const MAX_SPEED_MS := MAX_SPEED_KMH / 3.6
 const REVERSE_MAX_MS := 14.0
-const ACCEL_BASE := 13.5
+const ACCEL_BASE := 14.5
 const BRAKE_FORCE := 28.0
-const COAST_DRAG := 7.2
+const COAST_DRAG := 2.4
 const GRAVITY := 26.0
 const GEAR_MAX_KMH := [0.0, 40.0, 72.0, 106.0, 138.0, 168.0, 206.0]
 
@@ -58,20 +58,31 @@ func setup(spawn_pos: Vector3, spawn_heading: float, car_key: String = "mclaren"
 	collision_mask = 1 | 2    # Collide solidly with World/Walls (1) AND all other Cars (2)!
 	motion_mode = CharacterBody3D.MOTION_MODE_GROUNDED
 	up_direction = Vector3.UP
-	floor_max_angle = deg_to_rad(42.0)
-	floor_snap_length = 0.85
-	wall_min_slide_angle = deg_to_rad(10.0)
-	safe_margin = 0.06
+	floor_max_angle = deg_to_rad(45.0)
+	floor_snap_length = 0.75
+	wall_min_slide_angle = deg_to_rad(8.0)
+	safe_margin = 0.04
 
-	# Real solid supercar hull (slight ground clearance so curbs roll smoothly!)
-	var cs := CollisionShape3D.new()
+	# 1. Rounded lower GLIDE CAPSULE — bottom is EXACTLY at y = 0.00m (tires NEVER sink into the road!)
+	#    Glides effortlessly over slopes, asphalt seams & curbs with ZERO snagging or dead-stops!
+	var glide_cs := CollisionShape3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.50
+	cap.height = 4.20
+	glide_cs.shape = cap
+	glide_cs.rotation.x = PI * 0.5 # align lengthwise along Z
+	glide_cs.position = Vector3(0.0, 0.50, 0.0) # bottom = 0.50 - 0.50 = 0.00m FLUSH!
+	add_child(glide_cs)
+
+	# 2. Upper SOLID BODY BOX — stops walls, barriers, grandstands & other cars cleanly!
+	var body_cs := CollisionShape3D.new()
 	var hull := BoxShape3D.new()
-	hull.size = Vector3(1.94, 1.02, 4.44)
-	cs.shape = hull
-	cs.position = Vector3(0.0, 0.72, 0.0)
-	add_child(cs)
+	hull.size = Vector3(1.94, 0.72, 4.44)
+	body_cs.shape = hull
+	body_cs.position = Vector3(0.0, 0.86, 0.0) # bottom at +0.50m (never catches road seams!)
+	add_child(body_cs)
 
-	global_position = spawn_pos + Vector3(0.0, 0.15, 0.0)
+	global_position = spawn_pos + Vector3(0.0, 0.20, 0.0)
 	_heading = spawn_heading
 	_last_safe_pos = spawn_pos
 	_last_safe_heading = spawn_heading
@@ -138,7 +149,7 @@ func _read_inputs(delta: float) -> void:
 
 func _update_driving_physics(delta: float) -> void:
 	var speed_ratio := clampf(absf(_fwd_speed) / MAX_SPEED_MS, 0.0, 1.0)
-	var torque := lerpf(1.30, 0.36, pow(speed_ratio, 0.78))
+	var torque := lerpf(1.32, 0.36, pow(speed_ratio, 0.78))
 	var accel := ACCEL_BASE * torque * throttle_input
 
 	tc_triggered = false
@@ -148,29 +159,29 @@ func _update_driving_physics(delta: float) -> void:
 
 	abs_triggered = false
 	if brake_input > 0.05:
-		if _fwd_speed > 0.9:
+		if _fwd_speed > 1.2:
 			var bf := BRAKE_FORCE * brake_input
 			if GameState.abs_enabled and _fwd_speed > 8.0:
 				bf *= 1.08
 				abs_triggered = true
 			accel -= bf
-		else:
-			accel -= 10.5 * brake_input # smooth reverse
+		elif throttle_input < 0.05:
+			accel -= 10.5 * brake_input # smooth reverse only when gas not held
 
 	if handbrake_active and absf(_fwd_speed) > 1.5:
 		accel -= signf(_fwd_speed) * 16.0
 
 	_fwd_speed += accel * delta
 
-	# Natural drag when coasting
-	var drag := COAST_DRAG * (0.30 + speed_ratio * 1.4)
+	# Natural realistic rolling drag when coasting (NOT slamming the brakes!)
+	var drag := COAST_DRAG * (0.45 + speed_ratio * 1.45)
 	if throttle_input < 0.05 and brake_input < 0.05:
-		drag *= 1.55
+		drag *= 1.25
 	if absf(_fwd_speed) > 0.01:
 		_fwd_speed -= signf(_fwd_speed) * minf(absf(_fwd_speed), drag * delta)
 	_fwd_speed = clampf(_fwd_speed, -REVERSE_MAX_MS, MAX_SPEED_MS)
 
-	# Crisp Need-for-Speed steering feel (goes exactly where you point!)
+	# Crisp Need-for-Speed steering feel
 	var turn_authority := clampf(absf(_fwd_speed) / 4.2, 0.0, 1.0)
 	var speed_damping := lerpf(1.0, 0.62, pow(speed_ratio, 0.75))
 	var rev_sign := 1.0 if _fwd_speed >= -0.25 else -1.0
@@ -180,7 +191,7 @@ func _update_driving_physics(delta: float) -> void:
 	_heading += yaw_rate * delta
 	rotation.y = _heading
 
-	# Tight grip (high lateral traction so car feels planted, zero weird floating!)
+	# Tight grip so car stays planted and follows steering cleanly
 	var grip := 3.6 if handbrake_active else (14.0 if GameState.tc_enabled else 10.5)
 	_lat_speed = lerpf(_lat_speed, 0.0, clampf(grip * delta, 0.0, 1.0))
 
@@ -190,29 +201,24 @@ func _update_driving_physics(delta: float) -> void:
 
 	var vy := velocity.y - GRAVITY * delta
 	if is_on_floor():
-		vy = minf(vy, -1.5) # keep wheels planted tightly on road slopes
+		vy = -0.8
 	velocity = Vector3(h_vel.x, vy, h_vel.z)
 
-	# REAL Godot physics collision solver — physically CANNOT pass through ANY wall, barrier, building, or car!
 	move_and_slide()
 
-	# Sync speeds cleanly with post-collision velocity (realistic scrape & bounce!)
+	# Sync speeds cleanly with post-collision velocity
 	var post_h := Vector3(velocity.x, 0.0, velocity.z)
-	var collided_wall := false
 	for i in range(get_slide_collision_count()):
 		var col := get_slide_collision(i)
 		var n := col.get_normal()
-		if absf(n.y) < 0.60:
-			collided_wall = true
+		# Only scrub speed on genuine vertical walls/cars (NOT road slopes!)
+		if absf(n.y) < 0.45 and n.dot(fwd) < -0.45:
+			post_h *= 0.90
 			break
-	if collided_wall:
-		post_h *= 0.90
-		velocity.x = post_h.x
-		velocity.z = post_h.z
 	_fwd_speed = post_h.dot(fwd)
 	_lat_speed = post_h.dot(right)
 
-	# Safety only if car somehow fell completely off Monza world (-30m below terrain)
+	# Safety only if car ever fell completely off Monza world
 	if global_position.y < -28.0:
 		reset_to_track()
 
