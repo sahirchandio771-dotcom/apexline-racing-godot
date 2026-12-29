@@ -64,7 +64,12 @@ jobs:
           rm -rf /tmp/templates.tpz /tmp/tpl_extract
           ls -lh ~/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}/
 
-      - name: Prepare Android SDK and debug keystore
+      - name: Prepare Android SDK and permanent signing keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
         run: |
           echo "ANDROID_HOME=${ANDROID_HOME:-$ANDROID_SDK_ROOT}" >> $GITHUB_ENV
           SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
@@ -73,29 +78,35 @@ jobs:
           "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-34" "build-tools;34.0.0" > /dev/null
 
           mkdir -p ~/.android ~/.config/godot
-          KEYSTORE="$HOME/.android/debug.keystore"
-          if [ ! -f "$KEYSTORE" ]; then
-            keytool -genkeypair -v \
-              -keystore "$KEYSTORE" \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+          KEYSTORE="$HOME/.android/apexline-release.keystore"
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "ERROR: ANDROID_KEYSTORE_BASE64 secret is missing!"
+            exit 1
           fi
-          echo "DEBUG_KEYSTORE=$KEYSTORE" >> $GITHUB_ENV
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE"
+          keytool -list -keystore "$KEYSTORE" -storepass "$ANDROID_KEYSTORE_PASS" -alias "$ANDROID_KEY_ALIAS" | grep -E "Alias|SHA-256|Valid" || true
+          echo "RELEASE_KEYSTORE=$KEYSTORE" >> $GITHUB_ENV
 
       - name: Write Godot Editor Settings & Android Export Preset
+        env:
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
         run: |
+          VERSION_CODE=$((10 + ${{ github.run_number }}))
+          VERSION_NAME="1.0.${{ github.run_number }}"
+          echo "VERSION_CODE=${VERSION_CODE}" >> $GITHUB_ENV
+          echo "VERSION_NAME=${VERSION_NAME}" >> $GITHUB_ENV
+
           cat <<EOF > ~/.config/godot/editor_settings-4.3.tres
           [gd_resource type="EditorSettings" format=3]
 
           [resource]
           export/android/java_sdk_path = "${JAVA_HOME}"
           export/android/android_sdk_path = "${ANDROID_HOME}"
-          export/android/debug_keystore = "${DEBUG_KEYSTORE}"
-          export/android/debug_keystore_user = "androiddebugkey"
-          export/android/debug_keystore_pass = "android"
+          export/android/debug_keystore = "${RELEASE_KEYSTORE}"
+          export/android/debug_keystore_user = "${ANDROID_KEY_ALIAS}"
+          export/android/debug_keystore_pass = "${ANDROID_KEYSTORE_PASS}"
           EOF
 
           cat <<EOF > export_presets.cfg
@@ -127,12 +138,12 @@ jobs:
           architectures/arm64-v8a=true
           architectures/x86=false
           architectures/x86_64=false
-          version/code=1
-          version/name="1.0.0"
+          version/code=${VERSION_CODE}
+          version/name="${VERSION_NAME}"
           package/unique_name="com.sahir.apexline"
           package/name="APEXLINE"
           package/signed=true
-          package/app_category=0
+          package/app_category=2
           package/retain_data_on_uninstall=false
           package/exclude_from_recents=false
           package/show_in_android_tv=false
@@ -146,23 +157,38 @@ jobs:
           screen/support_normal=true
           screen/support_large=true
           screen/support_xlarge=true
-          keystore/debug="${DEBUG_KEYSTORE}"
-          keystore/debug_user="androiddebugkey"
-          keystore/debug_password="android"
-          keystore/release=""
-          keystore/release_user=""
-          keystore/release_password=""
+          keystore/debug="${RELEASE_KEYSTORE}"
+          keystore/debug_user="${ANDROID_KEY_ALIAS}"
+          keystore/debug_password="${ANDROID_KEYSTORE_PASS}"
+          keystore/release="${RELEASE_KEYSTORE}"
+          keystore/release_user="${ANDROID_KEY_ALIAS}"
+          keystore/release_password="${ANDROID_KEY_PASS}"
           EOF
 
       - name: Import Godot project assets
         run: |
           /tmp/godot-bin/godot --headless --path . --import --quit
 
-      - name: Export debug APK
+      - name: Export signed release APK
         run: |
           mkdir -p build
-          /tmp/godot-bin/godot --headless --path . --export-debug "Android" build/apexline.apk
+          /tmp/godot-bin/godot --headless --path . --export-release "Android" build/apexline.apk
           ls -lh build/apexline.apk
+
+      - name: Verify APK alignment, signature, and manifest
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          BUILD_TOOLS="$SDK_ROOT/build-tools/34.0.0"
+          echo "=== zipalign check ==="
+          "$BUILD_TOOLS/zipalign" -c 4 build/apexline.apk
+          echo "=== apksigner verify ==="
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs build/apexline.apk
+          echo "=== aapt2 dump badging ==="
+          "$BUILD_TOOLS/aapt2" dump badging build/apexline.apk | head -n 25
+          echo "=== sha256 ==="
+          SHA=$(sha256sum build/apexline.apk | awk '{print $1}')
+          echo "APK_SHA256=$SHA" >> $GITHUB_ENV
+          echo "SHA256: $SHA"
 
       - name: Upload APK as workflow artifact
         uses: actions/upload-artifact@v4
@@ -178,6 +204,6 @@ jobs:
           TAG="latest-apk"
           gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
           gh release create "$TAG" build/apexline.apk \
-            --title "APEXLINE Android APK (Latest)" \
-            --notes "Direct 1-tap mobile APK build of APEXLINE (Monza 1998 GP, Red McLaren 765LT, Race + Open World modes). Tap apexline.apk below to download and install on Android (arm64-v8a)." \
+            --title "APEXLINE Android APK v${VERSION_NAME} (Signed Release)" \
+            --notes "Permanent-key signed Release APK (v${VERSION_NAME}, versionCode ${VERSION_CODE}, arm64-v8a). SHA-256: ${APK_SHA256}. If you had an older test build installed, uninstall it once before installing this release — all future updates will install smoothly on top!" \
             --latest
