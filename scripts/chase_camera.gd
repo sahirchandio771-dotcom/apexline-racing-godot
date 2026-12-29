@@ -14,7 +14,7 @@ var _smooth_yaw: float = PI * 0.5
 # Free-look 360 orbit state
 var _orbit_yaw: float = 0.0     # offset relative to car heading (radians)
 var _orbit_pitch: float = 0.24  # elevation angle above horizontal (radians)
-var _orbit_zoom: float = 4.65   # distance from car (tight hero framing!)
+var _orbit_zoom: float = 4.45   # distance from car (tight hero framing!)
 var _dragging: bool = false
 var _last_drag_time: float = -10.0
 var _active_touch_id: int = -1
@@ -139,20 +139,20 @@ func _physics_process(delta: float) -> void:
 
 	match GameState.camera_mode:
 		0, 1:
-			# CLOSE, HEROIC BIG-CAR FRAMING (barely moves back at top speed — car stays BIG!)
-			var base_dist := _orbit_zoom if GameState.camera_mode == 0 else minf(_orbit_zoom, 3.65)
-			var cam_dist := base_dist + (0.22 * speed_ratio if not orbit_active else 0.0)
+			# CLOSE, HEROIC BIG-CAR FRAMING (matches Screenshot 1 & Forza Horizon!)
+			var base_dist := _orbit_zoom if GameState.camera_mode == 0 else minf(_orbit_zoom, 3.55)
+			var cam_dist := base_dist + (0.20 * speed_ratio if not orbit_active else 0.0)
 			var total_yaw := _smooth_yaw + _orbit_yaw
 			var back_dir := Vector3(sin(total_yaw), 0.0, cos(total_yaw))
 			var horiz := cos(_orbit_pitch) * cam_dist
-			var vert := sin(_orbit_pitch) * cam_dist + 0.65
+			var vert := sin(_orbit_pitch) * cam_dist + 0.56
 			desired_pos = target.global_position + back_dir * horiz + Vector3(0.0, vert, 0.0)
 			if orbit_active:
-				look_target = target.global_position + Vector3(0.0, 0.78, 0.0)
+				look_target = target.global_position + Vector3(0.0, 0.72, 0.0)
 				target_fov = 50.0
 			else:
-				look_target = target.global_position + cfwd * 5.8 + Vector3(0.0, 0.88, 0.0)
-				target_fov = lerpf(51.0 if GameState.camera_mode == 0 else 53.0, 56.0, speed_ratio)
+				look_target = target.global_position + cfwd * 6.2 + Vector3(0.0, 0.82, 0.0)
+				target_fov = lerpf(50.0 if GameState.camera_mode == 0 else 52.0, 55.0, speed_ratio)
 		2: # Hood Camera
 			desired_pos = target.global_position + cfwd * 0.9 + Vector3(0.0, 1.18, 0.0)
 			look_target = target.global_position + cfwd * 22.0 + Vector3(0.0, 1.02, 0.0)

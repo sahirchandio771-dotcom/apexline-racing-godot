@@ -678,6 +678,13 @@ class _TachometerControl extends Control:
 		draw_arc(c, r - 9.0, sa, sa + sw * rr, 32, Color(0.96, 0.42, 0.09) if rr > 0.78 else Color.WHITE, 5.5, true)
 
 		var font := ThemeDB.fallback_font
+		for i in range(10):
+			var a := sa + sw * (float(i) / 9.0)
+			var dir := Vector2(cos(a), sin(a))
+			draw_line(c + dir * (r - 16.0), c + dir * (r - 5.0), Color(0.95, 0.22, 0.16) if i >= 7 else Color.WHITE, 2.0)
+			var tp := c + dir * (r - 27.0) + Vector2(-4, 4)
+			draw_string(font, tp, str(i), HORIZONTAL_ALIGNMENT_CENTER, -1, 10, Color(0.96, 0.26, 0.18) if i >= 7 else Color(0.90, 0.92, 0.96))
+
 		var na := sa + sw * rr
 		draw_line(c, c + Vector2(cos(na), sin(na)) * (r - 14.0), Color(0.96, 0.42, 0.09), 2.8, true)
 

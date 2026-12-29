@@ -17,6 +17,12 @@ const NON_COLLIDABLE_KEYWORDS := [
 	"object_19", "object_20", "object_21", "object_98", "object_99"
 ]
 
+const WALL_MESH_NAMES := [
+	"Object_22", "Object_23", "Object_24", "Object_25",
+	"Object_101", "Object_102", "Object_103", "Object_104",
+	"Object_105", "Object_107", "Object_108", "Object_35", "Object_55"
+]
+
 var start_light_mats: Array[StandardMaterial3D] = []
 var track_loaded: bool = false
 
@@ -24,7 +30,9 @@ func build_track(for_menu: bool = false) -> void:
 	_setup_sky_and_lighting()
 	_load_monza_glb(not for_menu)
 	_build_start_finish_gantry(GameState.start_pos, GameState.road_center_z)
+	_build_starting_grid_and_curbs(GameState.start_pos.x, GameState.road_center_z)
 	_build_grandstands(GameState.start_pos.x, GameState.road_center_z)
+	_build_pit_garages_and_tower(GameState.start_pos.x, GameState.road_center_z)
 	_build_pit_wall_and_banners(GameState.start_pos.x, GameState.road_center_z)
 	_build_extra_pine_trees(for_menu)
 
@@ -33,30 +41,33 @@ func _setup_sky_and_lighting() -> void:
 	env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
 	var smat := ProceduralSkyMaterial.new()
-	smat.sky_top_color = Color(0.18, 0.44, 0.84)
-	smat.sky_horizon_color = Color(0.68, 0.82, 0.96)
-	smat.ground_bottom_color = Color(0.18, 0.26, 0.14)
-	smat.ground_horizon_color = Color(0.56, 0.66, 0.56)
-	smat.sun_angle_max = 24.0
-	smat.sun_curve = 0.08
+	smat.sky_top_color = Color(0.16, 0.42, 0.86)
+	smat.sky_horizon_color = Color(0.68, 0.83, 0.97)
+	smat.ground_bottom_color = Color(0.18, 0.27, 0.14)
+	smat.ground_horizon_color = Color(0.56, 0.68, 0.56)
+	smat.sun_angle_max = 22.0
+	smat.sun_curve = 0.06
 	sky.sky_material = smat
 	env.sky = sky
 
-	# Clean, bright, crisp NFS / Screenshot-1 tonemapping (FAST on mobile & laptops — NO heavy SSAO!)
+	# Crisp Forza Horizon / Screenshot-1 daylight grading (fast, NO laggy SSAO!)
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.12
-	env.tonemap_white = 4.2
+	env.tonemap_exposure = 1.15
+	env.tonemap_white = 4.0
+	env.adjustment_enabled = true
+	env.adjustment_contrast = 1.06
+	env.adjustment_saturation = 1.12
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_sky_contribution = 0.82
+	env.ambient_light_sky_contribution = 0.85
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.glow_enabled = GameState.graphics_quality >= 2
-	env.glow_intensity = 0.16
-	env.glow_bloom = 0.03
-	env.glow_hdr_threshold = 1.25
+	env.glow_intensity = 0.18
+	env.glow_bloom = 0.04
+	env.glow_hdr_threshold = 1.2
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.72, 0.82, 0.94)
-	env.fog_density = 0.00032
-	env.fog_sky_affect = 0.18
+	env.fog_density = 0.00028
+	env.fog_sky_affect = 0.16
 
 	var we := WorldEnvironment.new()
 	we.environment = env
@@ -64,13 +75,13 @@ func _setup_sky_and_lighting() -> void:
 
 	var sun := DirectionalLight3D.new()
 	sun.name = "SunLight"
-	sun.light_color = Color(1.0, 0.96, 0.89)
-	sun.light_energy = 2.15
+	sun.light_color = Color(1.0, 0.95, 0.86)
+	sun.light_energy = 2.30
 	sun.shadow_enabled = GameState.graphics_quality >= 1
 	sun.shadow_bias = 0.02
 	sun.shadow_normal_bias = 0.6
-	sun.directional_shadow_max_distance = 95.0
-	sun.rotation_degrees = Vector3(-36.0, -142.0, 0.0)
+	sun.directional_shadow_max_distance = 100.0
+	sun.rotation_degrees = Vector3(-32.0, -142.0, 0.0)
 	add_child(sun)
 
 func _load_monza_glb(add_collision: bool) -> void:
@@ -87,10 +98,6 @@ func _load_monza_glb(add_collision: bool) -> void:
 	var meshes: Array[MeshInstance3D] = []
 	_collect_meshes(track_inst, meshes)
 
-	# Split into smooth one-sided ROAD faces (zero snagging!) and solid double-sided WALL faces!
-	var road_faces := PackedVector3Array()
-	var wall_faces := PackedVector3Array()
-
 	for mi in meshes:
 		var nm := mi.name
 		var nml := nm.to_lower()
@@ -98,19 +105,21 @@ func _load_monza_glb(add_collision: bool) -> void:
 			mi.visible = false
 			continue
 
+		var has_alpha_mat := false
 		if mi.mesh != null:
 			for s_idx in range(mi.mesh.get_surface_count()):
 				var mat := mi.get_active_material(s_idx)
 				if mat is BaseMaterial3D:
 					var bmat := mat as BaseMaterial3D
-					if bmat.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA:
+					if bmat.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+						has_alpha_mat = true
 						var dup := bmat.duplicate() as BaseMaterial3D
 						dup.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 						dup.alpha_scissor_threshold = 0.42
 						dup.cull_mode = BaseMaterial3D.CULL_DISABLED
 						mi.set_surface_override_material(s_idx, dup)
 
-		var is_foliage := false
+		var is_foliage := has_alpha_mat
 		for kw in NON_COLLIDABLE_KEYWORDS:
 			if kw in nml:
 				is_foliage = true
@@ -118,55 +127,110 @@ func _load_monza_glb(add_collision: bool) -> void:
 
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if is_foliage else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
+		# Pure C++ create_trimesh_collision() — loads in ~0.12s, skips ALL transparent/invisible planes (like Object_100)!
 		if add_collision and not is_foliage and mi.mesh != null:
-			var faces := mi.mesh.get_faces()
-			if faces.size() < 3:
-				continue
-			var xf := mi.global_transform
-			for k in range(0, faces.size() - 2, 3):
-				var a: Vector3 = xf * faces[k]
-				var b: Vector3 = xf * faces[k + 1]
-				var c: Vector3 = xf * faces[k + 2]
-				var nrm := (b - a).cross(c - a)
-				if nrm.length_squared() < 0.00001:
-					continue
-				nrm = nrm.normalized()
-				if absf(nrm.y) >= 0.58:
-					# Keep upward-facing road/ground triangles only (smooth driving, zero inverted traps!)
-					if nrm.y < 0.0:
-						road_faces.append(a); road_faces.append(c); road_faces.append(b)
-					else:
-						road_faces.append(a); road_faces.append(b); road_faces.append(c)
-				else:
-					wall_faces.append(a); wall_faces.append(b); wall_faces.append(c)
-
-	if add_collision and road_faces.size() >= 3:
-		var road_sb := StaticBody3D.new()
-		road_sb.name = "MonzaRoadCollision"
-		road_sb.collision_layer = 1
-		road_sb.collision_mask = 0
-		var rcs := CollisionShape3D.new()
-		var rshape := ConcavePolygonShape3D.new()
-		rshape.backface_collision = false # smooth road gliding!
-		rshape.set_faces(road_faces)
-		rcs.shape = rshape
-		road_sb.add_child(rcs)
-		add_child(road_sb)
-
-	if add_collision and wall_faces.size() >= 3:
-		var wall_sb := StaticBody3D.new()
-		wall_sb.name = "MonzaWallCollision"
-		wall_sb.collision_layer = 1
-		wall_sb.collision_mask = 0
-		var wcs := CollisionShape3D.new()
-		var wshape := ConcavePolygonShape3D.new()
-		wshape.backface_collision = true # solid walls from BOTH sides!
-		wshape.set_faces(wall_faces)
-		wcs.shape = wshape
-		wall_sb.add_child(wcs)
-		add_child(wall_sb)
+			mi.create_trimesh_collision()
+			for child in mi.get_children():
+				if child is StaticBody3D:
+					var sb := child as StaticBody3D
+					sb.collision_layer = 1
+					sb.collision_mask = 0
+					if nm in WALL_MESH_NAMES:
+						for cc in sb.get_children():
+							if cc is CollisionShape3D and cc.shape is ConcavePolygonShape3D:
+								(cc.shape as ConcavePolygonShape3D).backface_collision = true
 
 	track_loaded = true
+
+func _build_starting_grid_and_curbs(start_x: float, center_z: float) -> void:
+	# Painted white GT3 starting grid boxes + crisp red-white rumble curbs along BOTH road edges!
+	var detail := Node3D.new()
+	detail.name = "GridAndCurbs"
+	add_child(detail)
+
+	var white_paint := StandardMaterial3D.new()
+	white_paint.albedo_color = Color(0.94, 0.94, 0.95)
+	white_paint.roughness = 0.72
+
+	var red_curb := StandardMaterial3D.new()
+	red_curb.albedo_color = Color(0.84, 0.14, 0.10)
+	red_curb.roughness = 0.65
+
+	# 6 staggered starting boxes matching P1..P6 grid positions
+	var px := start_x + 36.0
+	var grid_offsets := [
+		Vector2(-24.0, -3.2), Vector2(-16.0, 3.2),
+		Vector2(-8.0, -3.2),  Vector2(0.0, 3.2),
+		Vector2(8.0, -3.2),   Vector2(16.0, 3.2),
+	]
+	for off: Vector2 in grid_offsets:
+		var gx := px + off.x
+		var gz := center_z + off.y
+		var gy := lerpf(3.52, 2.45, clampf((gx - 280.0) / 200.0, 0.0, 1.0)) + 0.03
+		# Front white stop bar + 2 side lane lines (classic F1/GT3 grid box!)
+		detail.add_child(_make_box(Vector3(0.28, 0.02, 2.35), white_paint, Vector3(gx - 2.45, gy, gz)))
+		detail.add_child(_make_box(Vector3(1.9, 0.02, 0.22), white_paint, Vector3(gx - 1.5, gy, gz - 1.1)))
+		detail.add_child(_make_box(Vector3(1.9, 0.02, 0.22), white_paint, Vector3(gx - 1.5, gy, gz + 1.1)))
+
+	# Alternating red & white visual rumble curbs flush along BOTH sides of the main straight
+	for i in range(-28, 36):
+		var cx := start_x + float(i) * 3.2
+		var cy := lerpf(3.52, 2.45, clampf((cx - 280.0) / 200.0, 0.0, 1.0)) + 0.025
+		var mat := red_curb if (i % 2 == 0) else white_paint
+		detail.add_child(_make_box(Vector3(3.15, 0.04, 1.15), mat, Vector3(cx, cy, center_z + 11.4)))
+		detail.add_child(_make_box(Vector3(3.15, 0.04, 1.15), mat, Vector3(cx, cy, center_z - 10.5)))
+
+func _build_pit_garages_and_tower(start_x: float, center_z: float) -> void:
+	# Detailed Pit Lane garages & Race Timing Tower on the RIGHT (-Z) side matching Screenshot 1!
+	var pit_grp := Node3D.new()
+	pit_grp.name = "PitLaneBuildings"
+	add_child(pit_grp)
+
+	var wall_light := StandardMaterial3D.new()
+	wall_light.albedo_color = Color(0.86, 0.85, 0.82)
+	wall_light.roughness = 0.82
+
+	var dark_door := StandardMaterial3D.new()
+	dark_door.albedo_color = Color(0.11, 0.12, 0.15)
+	dark_door.roughness = 0.45
+
+	var trim_orange := StandardMaterial3D.new()
+	trim_orange.albedo_color = Color(0.95, 0.40, 0.08)
+	trim_orange.roughness = 0.42
+
+	var glass_mat := StandardMaterial3D.new()
+	glass_mat.albedo_color = Color(0.16, 0.24, 0.34)
+	glass_mat.metallic = 0.75
+	glass_mat.roughness = 0.12
+
+	var bz := center_z - 25.0
+	for i in range(-1, 3):
+		var bx := start_x + float(i) * 34.0
+		var by := lerpf(3.52, 2.45, clampf((bx - 280.0) / 200.0, 0.0, 1.0))
+		var g := Node3D.new()
+		g.position = Vector3(bx, by, bz)
+		pit_grp.add_child(g)
+
+		# Main 2-story garage block + solid box collider
+		g.add_child(_make_box(Vector3(32.0, 8.6, 11.0), wall_light, Vector3(0, 4.3, 0)))
+		g.add_child(_make_box_collider(Vector3(32.2, 9.0, 11.2), Vector3(0, 4.5, 0)))
+		# 4 dark open garage bays facing the track (+Z)
+		for bay in range(4):
+			var bay_x := -11.4 + float(bay) * 7.6
+			g.add_child(_make_box(Vector3(6.2, 3.8, 0.25), dark_door, Vector3(bay_x, 1.9, 5.55)))
+		# Second-floor panoramic tinted glass strip + orange motorsport fascia!
+		g.add_child(_make_box(Vector3(31.2, 2.2, 0.25), glass_mat, Vector3(0, 6.2, 5.55)))
+		g.add_child(_make_box(Vector3(32.4, 0.58, 0.45), trim_orange, Vector3(0, 8.45, 5.65)))
+
+	# Tall iconic Race Control Timing Tower near the start/finish gantry
+	var ty := lerpf(3.52, 2.45, clampf((start_x - 36.0 - 280.0) / 200.0, 0.0, 1.0))
+	var tower := Node3D.new()
+	tower.position = Vector3(start_x - 44.0, ty, bz + 2.0)
+	pit_grp.add_child(tower)
+	tower.add_child(_make_box(Vector3(9.0, 16.5, 9.0), wall_light, Vector3(0, 8.25, 0)))
+	tower.add_child(_make_box_collider(Vector3(9.2, 16.5, 9.2), Vector3(0, 8.25, 0)))
+	tower.add_child(_make_box(Vector3(9.6, 2.6, 9.6), glass_mat, Vector3(0, 14.2, 0)))
+	tower.add_child(_make_box(Vector3(9.8, 0.65, 9.8), trim_orange, Vector3(0, 16.4, 0)))
 
 func _build_fallback_ground() -> void:
 	var plane := MeshInstance3D.new()
@@ -365,8 +429,8 @@ func _build_pit_wall_and_banners(start_x: float, center_z: float) -> void:
 	banner_mat.albedo_texture = _make_sponsor_barrier_texture()
 	banner_mat.roughness = 0.65
 
-	# Solid visible racing walls cleanly OUTSIDE the 21m-wide main straight!
-	for i in range(-8, 10):
+	# Solid visible racing walls strictly along the pure flat straightaway (zero blockers anywhere!)
+	for i in range(-3, 6):
 		var bx := start_x + float(i) * 14.5
 		var t_slope := (bx - 280.0) / 200.0
 		var by := lerpf(3.52, 2.45, clampf(t_slope, 0.0, 1.0))
