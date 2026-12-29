@@ -18,6 +18,7 @@ var master_volume: float = 0.85
 var engine_volume: float = 0.75
 var steer_sensitivity: float = 1.0
 var camera_mode: int = 0          # 0=Chase Far, 1=Chase Near, 2=Hood, 3=Bumper
+var game_mode: int = 0            # 0=RACE, 1=OPEN WORLD (Free Roam)
 
 # Player car paint selection (default = Signature Forza Red McLaren 765LT)
 var player_paint_color: Color = Color(0.84, 0.08, 0.07, 1.0)
@@ -125,6 +126,13 @@ func clear_touch_inputs() -> void:
 	touch_nitro = false
 
 func go_to_race() -> void:
+	game_mode = 0
+	clear_touch_inputs()
+	get_tree().paused = false
+	get_tree().change_scene_to_file("res://scenes/RaceWorld.tscn")
+
+func go_to_open_world() -> void:
+	game_mode = 1
 	clear_touch_inputs()
 	get_tree().paused = false
 	get_tree().change_scene_to_file("res://scenes/RaceWorld.tscn")

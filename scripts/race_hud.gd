@@ -13,6 +13,12 @@ signal restart_requested
 signal camera_requested
 signal reset_car_requested
 
+var _race_top_left: Control
+var _race_top_right: Control
+var _open_world_panel: Control
+var _ow_km_val: Label
+var _ow_zone_val: Label
+
 var _pos_val: Label
 var _lap_val: Label
 var _lb_rows: Array[PanelContainer] = []
@@ -38,6 +44,7 @@ func _ready() -> void:
 	layer = 10
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_build_top_left_hud()
+	_build_open_world_hud()
 	_build_top_right_hud()
 	_build_minimap()
 	_build_tachometer()
@@ -46,6 +53,14 @@ func _ready() -> void:
 	_build_pause_panel()
 	_build_finish_panel()
 	refresh_mobile_visibility()
+
+func set_open_world_mode(enabled: bool) -> void:
+	if _race_top_left != null:
+		_race_top_left.visible = not enabled
+	if _race_top_right != null:
+		_race_top_right.visible = not enabled
+	if _open_world_panel != null:
+		_open_world_panel.visible = enabled
 
 func refresh_mobile_visibility() -> void:
 	if _touch_root != null:
@@ -74,6 +89,7 @@ func _build_top_left_hud() -> void:
 	vbox.position = Vector2(22, 18)
 	vbox.add_theme_constant_override("separation", 6)
 	add_child(vbox)
+	_race_top_left = vbox
 
 	# Position + Lap header cards
 	var hdr := HBoxContainer.new()
@@ -139,6 +155,45 @@ func _build_top_left_hud() -> void:
 		_lb_texts.append(name_lbl)
 		_lb_gaps.append(gap_lbl)
 
+func _build_open_world_hud() -> void:
+	var card := PanelContainer.new()
+	card.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	card.position = Vector2(22, 18)
+	card.custom_minimum_size = Vector2(262, 86)
+	card.add_theme_stylebox_override("panel", _make_dark_panel(0.84, true))
+	card.visible = false
+	add_child(card)
+	_open_world_panel = card
+
+	var m := MarginContainer.new()
+	m.add_theme_constant_override("margin_left", 14)
+	m.add_theme_constant_override("margin_right", 14)
+	m.add_theme_constant_override("margin_top", 8)
+	m.add_theme_constant_override("margin_bottom", 8)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 2)
+
+	var tag := Label.new()
+	tag.text = "OPEN WORLD  •  FREE ROAM"
+	tag.add_theme_font_size_override("font_size", 12)
+	tag.add_theme_color_override("font_color", Color(0.96, 0.44, 0.09))
+	vb.add_child(tag)
+
+	_ow_zone_val = Label.new()
+	_ow_zone_val.text = "MAIN STRAIGHT"
+	_ow_zone_val.add_theme_font_size_override("font_size", 22)
+	_ow_zone_val.add_theme_color_override("font_color", Color.WHITE)
+	vb.add_child(_ow_zone_val)
+
+	_ow_km_val = Label.new()
+	_ow_km_val.text = "DRIVEN: 0.00 KM"
+	_ow_km_val.add_theme_font_size_override("font_size", 13)
+	_ow_km_val.add_theme_color_override("font_color", Color(0.82, 0.85, 0.90))
+	vb.add_child(_ow_km_val)
+
+	m.add_child(vb)
+	card.add_child(m)
+
 func _build_top_right_hud() -> void:
 	var hbox := HBoxContainer.new()
 	hbox.set_anchors_preset(Control.PRESET_TOP_RIGHT)
@@ -149,6 +204,7 @@ func _build_top_right_hud() -> void:
 	var card := PanelContainer.new()
 	card.add_theme_stylebox_override("panel", _make_dark_panel(0.84, false))
 	card.custom_minimum_size = Vector2(204, 96)
+	_race_top_right = card
 	var m := MarginContainer.new()
 	m.add_theme_constant_override("margin_left", 12)
 	m.add_theme_constant_override("margin_right", 12)
@@ -210,19 +266,18 @@ func _build_top_right_hud() -> void:
 	hbox.add_child(pbtn)
 
 func _build_minimap() -> void:
-	# MOVED HIGHER UP on the left side (as explicitly requested by the user!)
-	# Sits cleanly between the leaderboard and mobile steering controls — ZERO overlap!
+	# Raised cleanly above the BIG steering buttons — ZERO overlap on phone or PC!
 	_minimap = _MinimapControl.new()
 	_minimap.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	_minimap.position = Vector2(24, -370)
-	_minimap.size = Vector2(180, 128)
+	_minimap.position = Vector2(22, -402)
+	_minimap.size = Vector2(180, 126)
 	add_child(_minimap)
 
 func _build_tachometer() -> void:
 	_tacho = _TachometerControl.new()
 	_tacho.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	_tacho.position = Vector2(-232, -228)
-	_tacho.size = Vector2(212, 212)
+	_tacho.position = Vector2(-208, -210)
+	_tacho.size = Vector2(192, 192)
 	add_child(_tacho)
 
 func _build_center_banners() -> void:
@@ -255,45 +310,40 @@ func _build_mobile_controls() -> void:
 	_touch_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_touch_root)
 
-	# Bottom-left Steering Buttons (below the raised minimap!)
-	var left_btn := _make_touch_btn("<", Vector2(24, -134), Vector2(96, 96), Color(0.10, 0.12, 0.16, 0.62))
+	# BIG, thumb-friendly Left & Right Steering Buttons (148 x 132 each!)
+	var left_btn := _make_steer_btn("◀", Vector2(22, -162), Vector2(148, 132))
 	left_btn.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	left_btn.button_down.connect(func(): GameState.touch_steer = 1.0)
 	left_btn.button_up.connect(func(): if GameState.touch_steer > 0.0: GameState.touch_steer = 0.0)
 	_touch_root.add_child(left_btn)
 
-	var right_btn := _make_touch_btn(">", Vector2(134, -134), Vector2(96, 96), Color(0.10, 0.12, 0.16, 0.62))
+	var right_btn := _make_steer_btn("▶", Vector2(186, -162), Vector2(148, 132))
 	right_btn.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	right_btn.button_down.connect(func(): GameState.touch_steer = -1.0)
 	right_btn.button_up.connect(func(): if GameState.touch_steer < 0.0: GameState.touch_steer = 0.0)
 	_touch_root.add_child(right_btn)
 
-	# Right-side Gas, Brake, Handbrake, Boost buttons positioned cleanly around the tachometer
-	var gas_btn := _make_touch_btn("GAS", Vector2(-346, -142), Vector2(102, 110), Color(0.12, 0.62, 0.24, 0.68))
-	gas_btn.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	gas_btn.button_down.connect(func(): GameState.touch_throttle = 1.0)
-	gas_btn.button_up.connect(func(): GameState.touch_throttle = 0.0)
-	_touch_root.add_child(gas_btn)
+	# Clean 2-PEDAL layout ONLY (no nitro/drift clutter!):
+	# BIG Accelerator (Race) Pedal + SMALLER Brake/Reverse Pedal
+	var gas_pedal := _PedalButton.new(true)
+	gas_pedal.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	gas_pedal.position = Vector2(-334, -206)
+	gas_pedal.custom_minimum_size = Vector2(114, 184)
+	gas_pedal.size = Vector2(114, 184)
+	gas_pedal.button_down.connect(func(): GameState.touch_throttle = 1.0; gas_pedal.pressed_visual = true; gas_pedal.queue_redraw())
+	gas_pedal.button_up.connect(func(): GameState.touch_throttle = 0.0; gas_pedal.pressed_visual = false; gas_pedal.queue_redraw())
+	_touch_root.add_child(gas_pedal)
 
-	var brk_btn := _make_touch_btn("BRK", Vector2(-454, -124), Vector2(96, 92), Color(0.76, 0.15, 0.12, 0.68))
-	brk_btn.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	brk_btn.button_down.connect(func(): GameState.touch_brake = 1.0)
-	brk_btn.button_up.connect(func(): GameState.touch_brake = 0.0)
-	_touch_root.add_child(brk_btn)
+	var brk_pedal := _PedalButton.new(false)
+	brk_pedal.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	brk_pedal.position = Vector2(-446, -148)
+	brk_pedal.custom_minimum_size = Vector2(96, 126)
+	brk_pedal.size = Vector2(96, 126)
+	brk_pedal.button_down.connect(func(): GameState.touch_brake = 1.0; brk_pedal.pressed_visual = true; brk_pedal.queue_redraw())
+	brk_pedal.button_up.connect(func(): GameState.touch_brake = 0.0; brk_pedal.pressed_visual = false; brk_pedal.queue_redraw())
+	_touch_root.add_child(brk_pedal)
 
-	var drift_btn := _make_touch_btn("HB", Vector2(-346, -214), Vector2(72, 60), Color(0.90, 0.44, 0.09, 0.68))
-	drift_btn.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	drift_btn.button_down.connect(func(): GameState.touch_handbrake = true)
-	drift_btn.button_up.connect(func(): GameState.touch_handbrake = false)
-	_touch_root.add_child(drift_btn)
-
-	var nos_btn := _make_touch_btn("NOS", Vector2(-454, -214), Vector2(96, 60), Color(0.12, 0.56, 0.90, 0.72))
-	nos_btn.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	nos_btn.button_down.connect(func(): GameState.touch_nitro = true)
-	nos_btn.button_up.connect(func(): GameState.touch_nitro = false)
-	_touch_root.add_child(nos_btn)
-
-	# Small Camera & Reset buttons near top-right
+	# Subtle Camera & Reset pills at top-right (out of the way of driving thumbs!)
 	var cam_btn := _make_touch_btn("CAM", Vector2(-110, 124), Vector2(68, 36), Color(0.12, 0.14, 0.18, 0.66))
 	cam_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	cam_btn.pressed.connect(func(): camera_requested.emit())
@@ -304,6 +354,37 @@ func _build_mobile_controls() -> void:
 	rst_btn.pressed.connect(func(): reset_car_requested.emit())
 	_touch_root.add_child(rst_btn)
 
+func _make_steer_btn(txt: String, pos: Vector2, sz: Vector2) -> Button:
+	var btn := Button.new()
+	btn.text = txt
+	btn.position = pos
+	btn.custom_minimum_size = sz
+	btn.size = sz
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.add_theme_font_size_override("font_size", 48)
+	btn.add_theme_color_override("font_color", Color(0.96, 0.97, 0.99, 0.94))
+
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = Color(0.08, 0.10, 0.14, 0.68)
+	normal.corner_radius_top_left = 20
+	normal.corner_radius_top_right = 20
+	normal.corner_radius_bottom_left = 20
+	normal.corner_radius_bottom_right = 20
+	normal.border_width_left = 3
+	normal.border_width_right = 3
+	normal.border_width_top = 3
+	normal.border_width_bottom = 3
+	normal.border_color = Color(0.95, 0.96, 0.98, 0.42)
+
+	var active := normal.duplicate() as StyleBoxFlat
+	active.bg_color = Color(0.95, 0.40, 0.08, 0.85)
+	active.border_color = Color(1.0, 1.0, 1.0, 0.92)
+
+	btn.add_theme_stylebox_override("normal", normal)
+	btn.add_theme_stylebox_override("hover", normal)
+	btn.add_theme_stylebox_override("pressed", active)
+	return btn
+
 func _make_touch_btn(txt: String, pos: Vector2, sz: Vector2, col: Color) -> Button:
 	var btn := Button.new()
 	btn.text = txt
@@ -311,13 +392,13 @@ func _make_touch_btn(txt: String, pos: Vector2, sz: Vector2, col: Color) -> Butt
 	btn.custom_minimum_size = sz
 	btn.size = sz
 	btn.focus_mode = Control.FOCUS_NONE
-	btn.add_theme_font_size_override("font_size", 20 if sz.y >= 80 else 14)
+	btn.add_theme_font_size_override("font_size", 14)
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = col
-	sb.corner_radius_top_left = 12
-	sb.corner_radius_top_right = 12
-	sb.corner_radius_bottom_left = 12
-	sb.corner_radius_bottom_right = 12
+	sb.corner_radius_top_left = 10
+	sb.corner_radius_top_right = 10
+	sb.corner_radius_bottom_left = 10
+	sb.corner_radius_bottom_right = 10
 	sb.border_width_left = 2
 	sb.border_width_right = 2
 	sb.border_width_top = 2
@@ -478,6 +559,24 @@ func update_hud(player: PlayerCar, standings: Array, lap_time: float, last_lap: 
 	_minimap.car_markers = minimap_cars
 	_minimap.queue_redraw()
 
+func update_open_world_hud(player: PlayerCar, km_driven: float, zone_name: String, minimap_cars: Array) -> void:
+	if _ow_zone_val != null:
+		_ow_zone_val.text = zone_name
+	if _ow_km_val != null:
+		_ow_km_val.text = "DRIVEN: %.2f KM" % km_driven
+	_tacho.rpm = player.rpm
+	_tacho.speed_kmh = player.speed_kmh
+	_tacho.gear = player.gear
+	_tacho.throttle = player.throttle_input
+	_tacho.nitro = player.nitro_charge
+	_tacho.abs_on = GameState.abs_enabled
+	_tacho.tc_on = GameState.tc_enabled
+	_tacho.abs_active = player.abs_triggered
+	_tacho.tc_active = player.tc_triggered
+	_tacho.queue_redraw()
+	_minimap.car_markers = minimap_cars
+	_minimap.queue_redraw()
+
 
 # ── Custom Vector Minimap Control (exact Monza circuit loop + dots!) ──
 class _MinimapControl extends Control:
@@ -573,10 +672,6 @@ class _TachometerControl extends Control:
 		draw_rect(Rect2(bar_x, bar_y, 7.0, bar_h), Color(0.08, 0.09, 0.12, 0.78))
 		draw_rect(Rect2(bar_x, bar_y + bar_h * (1.0 - throttle), 7.0, bar_h * throttle), Color(0.22, 0.90, 0.34, 0.96))
 
-		# Slim blue nitro strip right beside it
-		draw_rect(Rect2(bar_x - 8.0, bar_y, 5.0, bar_h), Color(0.08, 0.09, 0.12, 0.72))
-		draw_rect(Rect2(bar_x - 8.0, bar_y + bar_h * (1.0 - nitro), 5.0, bar_h * nitro), Color(0.18, 0.68, 0.98, 0.95))
-
 		# Center Gear & Speed
 		draw_string(font, c + Vector2(-22, 10), str(gear), HORIZONTAL_ALIGNMENT_CENTER, 44, 48, Color.WHITE)
 		draw_string(font, c + Vector2(-36, 39), "%d" % int(round(speed_kmh)), HORIZONTAL_ALIGNMENT_CENTER, 72, 24, Color.WHITE)
@@ -587,3 +682,55 @@ class _TachometerControl extends Control:
 		var tc_col := Color(0.98, 0.75, 0.14) if tc_active else (Color(0.95, 0.72, 0.18) if tc_on else Color(0.35, 0.38, 0.42))
 		draw_string(font, c + Vector2(-32, 72), "ABS", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, abs_col)
 		draw_string(font, c + Vector2(12, 72), "TC", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, tc_col)
+
+
+# ── Realistic Car Pedal Control (BIG Accelerator + SMALLER Brake!) ──
+class _PedalButton extends Button:
+	var is_gas: bool = true
+	var pressed_visual: bool = false
+
+	func _init(p_is_gas: bool = true) -> void:
+		is_gas = p_is_gas
+		text = ""
+		flat = true
+		focus_mode = Control.FOCUS_NONE
+
+	func _draw() -> void:
+		var r := Rect2(Vector2.ZERO, size)
+		var inset := 6.0 if pressed_visual else 0.0
+		var body_rect := Rect2(r.position + Vector2(inset * 0.4, inset), r.size - Vector2(inset * 0.8, inset))
+
+		var accent := Color(0.18, 0.88, 0.34, 0.95) if is_gas else Color(0.92, 0.20, 0.16, 0.95)
+		var base_col := Color(0.14, 0.16, 0.20, 0.86) if not pressed_visual else (Color(0.14, 0.36, 0.20, 0.92) if is_gas else Color(0.42, 0.12, 0.12, 0.92))
+		var border_col := accent if pressed_visual else Color(0.88, 0.90, 0.94, 0.50)
+
+		# Pedal housing & border
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = base_col
+		sb.corner_radius_top_left = 14
+		sb.corner_radius_top_right = 14
+		sb.corner_radius_bottom_left = 10
+		sb.corner_radius_bottom_right = 10
+		sb.border_width_left = 3
+		sb.border_width_right = 3
+		sb.border_width_top = 3
+		sb.border_width_bottom = 6 if is_gas else 5
+		sb.border_color = border_col
+		sb.draw(get_canvas_item(), body_rect)
+
+		# Metallic rubber grip ribs across the pedal face
+		var rib_count := 6 if is_gas else 4
+		var top_pad := body_rect.position.y + 22.0
+		var span_h := body_rect.size.y - 62.0
+		for i in range(rib_count):
+			var ry := top_pad + span_h * (float(i) / maxf(1.0, float(rib_count - 1)))
+			var rib := Rect2(body_rect.position.x + 16.0, ry, body_rect.size.x - 32.0, 7.0)
+			draw_rect(rib, Color(0.82, 0.85, 0.90, 0.32 if not pressed_visual else 0.52))
+
+		# Colored indicator bar at bottom
+		draw_rect(Rect2(body_rect.position.x + 12.0, body_rect.end.y - 34.0, body_rect.size.x - 24.0, 5.0), accent)
+
+		# Clean label
+		var font := ThemeDB.fallback_font
+		var lbl := "GAS" if is_gas else "BRAKE"
+		draw_string(font, Vector2(body_rect.position.x, body_rect.end.y - 12.0), lbl, HORIZONTAL_ALIGNMENT_CENTER, body_rect.size.x, 14 if is_gas else 13, Color(0.95, 0.96, 0.98, 0.92))

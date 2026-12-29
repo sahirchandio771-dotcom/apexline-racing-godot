@@ -20,6 +20,8 @@ func build_track(for_menu: bool = false) -> void:
 	_build_start_finish_gantry(GameState.start_pos, GameState.road_center_z)
 	_build_grandstands(GameState.start_pos.x, GameState.road_center_z)
 	_build_pit_wall_and_banners(GameState.start_pos.x, GameState.road_center_z)
+	if not for_menu and GameState.game_mode == 0:
+		_build_full_circuit_guardrails()
 	_build_extra_pine_trees(for_menu)
 
 func _setup_sky_and_lighting() -> void:
@@ -355,6 +357,78 @@ func _build_pit_wall_and_banners(start_x: float, center_z: float) -> void:
 		# Right pit wall (-Z = center - 11.4)
 		barriers.add_child(_make_box(Vector3(14.3, 1.15, 0.45), banner_mat, Vector3(bx, by + 0.58, center_z - 11.4)))
 		barriers.add_child(_make_box_collider(Vector3(14.5, 2.6, 0.9), Vector3(bx, by + 1.3, center_z - 11.4)))
+
+func _build_full_circuit_guardrails() -> void:
+	# Visible solid racing walls lining BOTH edges of the entire 5.88 km Monza circuit!
+	# Uses a single SurfaceTool mesh + StaticBody3D trimesh collider for ultra-fast mobile FPS.
+	var wps := GameState.waypoints
+	if wps.size() < 10:
+		return
+
+	var rail_mat := StandardMaterial3D.new()
+	rail_mat.albedo_texture = _make_sponsor_barrier_texture()
+	rail_mat.roughness = 0.62
+	rail_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	var half_width := 11.6 # sits visibly right along the asphalt track edges!
+	var wall_h := 1.45
+	var n := wps.size()
+
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	for i in range(n):
+		var p0 := wps[i]
+		var p1 := wps[(i + 1) % n]
+		# Skip the main straight where our crisp SponsorBarriers already line both sides!
+		if p0.x >= 210.0 and p0.x <= 468.0 and absf(p0.z - GameState.road_center_z) < 20.0:
+			continue
+
+		var d0 := (p1 - wps[(i - 1 + n) % n])
+		d0.y = 0.0
+		if d0.length_squared() < 0.001:
+			continue
+		d0 = d0.normalized()
+		var n0 := Vector3(-d0.z, 0.0, d0.x)
+
+		var d1 := (wps[(i + 2) % n] - p0)
+		d1.y = 0.0
+		if d1.length_squared() < 0.001:
+			d1 = d0
+		else:
+			d1 = d1.normalized()
+		var n1 := Vector3(-d1.z, 0.0, d1.x)
+
+		for side: float in [-1.0, 1.0]:
+			var a_bot := p0 + n0 * (side * half_width) + Vector3(0.0, -0.35, 0.0)
+			var a_top := a_bot + Vector3(0.0, wall_h + 0.35, 0.0)
+			var b_bot := p1 + n1 * (side * half_width) + Vector3(0.0, -0.35, 0.0)
+			var b_top := b_bot + Vector3(0.0, wall_h + 0.35, 0.0)
+
+			var norm := -n0 * side
+			var u0 := float(i) * 1.0
+			var u1 := float(i + 1) * 1.0
+
+			st.set_normal(norm); st.set_uv(Vector2(u0, 1.0)); st.add_vertex(a_bot)
+			st.set_normal(norm); st.set_uv(Vector2(u1, 1.0)); st.add_vertex(b_bot)
+			st.set_normal(norm); st.set_uv(Vector2(u1, 0.0)); st.add_vertex(b_top)
+
+			st.set_normal(norm); st.set_uv(Vector2(u0, 1.0)); st.add_vertex(a_bot)
+			st.set_normal(norm); st.set_uv(Vector2(u1, 0.0)); st.add_vertex(b_top)
+			st.set_normal(norm); st.set_uv(Vector2(u0, 0.0)); st.add_vertex(a_top)
+
+	var rail_mesh := st.commit()
+	var mi := MeshInstance3D.new()
+	mi.name = "CircuitGuardrails"
+	mi.mesh = rail_mesh
+	mi.material_override = rail_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	add_child(mi)
+	mi.create_trimesh_collision()
+	var body := _find_static_body(mi)
+	if body != null:
+		body.collision_layer = 1
+		body.collision_mask = 0
 
 func _build_extra_pine_trees(for_menu: bool) -> void:
 	var packed := load(PINE_PATH) as PackedScene

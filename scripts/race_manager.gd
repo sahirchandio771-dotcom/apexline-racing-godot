@@ -18,7 +18,10 @@ var _camera: ChaseCamera
 var _hud: RaceHUD
 var _audio: EngineAudio
 
-var _race_phase: int = 0 # 0=Intro/Countdown, 1=Racing, 2=Finished
+var _race_phase: int = 0 # 0=Intro/Countdown, 1=Racing, 2=Finished, 3=Open World Free Roam
+var _open_world: bool = false
+var _ow_distance_m: float = 0.0
+var _ow_last_pos: Vector3 = Vector3.ZERO
 var _countdown_timer: float = 0.0
 var _last_beep_step: int = -1
 var _race_time: float = 0.0
@@ -28,6 +31,8 @@ var _best_lap_time: float = 0.0
 var _player_prev_x: float = 366.0
 
 func _ready() -> void:
+	_open_world = (GameState.game_mode == 1)
+
 	_track = TrackBuilder.new()
 	_track.name = "TrackBuilder"
 	add_child(_track)
@@ -44,12 +49,23 @@ func _ready() -> void:
 
 	_hud = RaceHUD.new()
 	add_child(_hud)
-	_hud.restart_requested.connect(func(): GameState.go_to_race())
+	_hud.restart_requested.connect(Callable(self, "_restart_current_mode"))
 	_hud.camera_requested.connect(func(): _camera.cycle_mode())
 	_hud.reset_car_requested.connect(func(): _player.reset_to_track())
 
 	_best_lap_time = GameState.best_lap_time
 	_player_prev_x = _player.global_position.x
+	_ow_last_pos = _player.global_position
+
+	if _open_world:
+		_race_phase = 3
+		_player.controls_enabled = true
+		_camera.intro_active = false
+		_track.set_start_lights(5, true)
+		_hud.set_open_world_mode(true)
+		_hud.show_countdown("")
+	else:
+		_hud.set_open_world_mode(false)
 	_update_progress_and_hud()
 
 func _spawn_cars() -> void:
@@ -57,13 +73,17 @@ func _spawn_cars() -> void:
 	var center_z := GameState.road_center_z
 	var heading := PI * 0.5 # Facing -X along Monza main straight!
 
-	# Spawn player Red McLaren 765LT in P4 (exact Screenshot 1 grid feel!)
+	# Spawn player Red McLaren 765LT in P4 (or center of main straight in Open World!)
 	_player = PlayerCar.new()
 	_player.name = "PlayerMcLaren"
 	add_child(_player)
-	var px := start_x + 36.0
+	var px := start_x + (18.0 if _open_world else 36.0)
 	var py := _road_y_approx(px)
-	_player.setup(Vector3(px, py, center_z + 3.2), heading, "mclaren", GameState.player_paint_color)
+	var pz := center_z if _open_world else center_z + 3.2
+	_player.setup(Vector3(px, py, pz), heading, "mclaren", GameState.player_paint_color)
+
+	if _open_world:
+		return # Pure free roam — open roads & zero AI blocking!
 
 	# Spawn 5 AI rival cars
 	for i in range(AI_ROSTER.size()):
@@ -79,7 +99,7 @@ func _spawn_cars() -> void:
 			spec["name"],
 			spec["car"],
 			spec["color"],
-			clampf(float(spec["lane"]) * 0.7, -4.5, 4.5),
+			clampf(float(spec["lane"]) * 0.7, -4.2, 4.2),
 			float(spec["skill"]),
 			_player
 		)
@@ -94,14 +114,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		_hud.toggle_pause()
 	elif event.is_action_pressed("camera_switch"):
 		_camera.cycle_mode()
-	elif event.is_action_pressed("reset_car") and _race_phase == 1:
+	elif event.is_action_pressed("reset_car") and (_race_phase == 1 or _race_phase == 3):
 		_player.reset_to_track()
 
 func _physics_process(delta: float) -> void:
 	if _audio != null and _player != null:
 		_audio.target_rpm = _player.rpm
 		_audio.target_throttle = _player.throttle_input
-		_audio.target_slip = _player.drift_slip if _race_phase == 1 else 0.0
+		_audio.target_slip = _player.drift_slip if (_race_phase == 1 or _race_phase == 3) else 0.0
 
 	if _race_phase == 0:
 		_process_countdown(delta)
@@ -109,6 +129,14 @@ func _physics_process(delta: float) -> void:
 		_race_time += delta
 		_resolve_car_bumps()
 		_check_laps()
+	elif _race_phase == 3:
+		var moved := Vector3(_player.global_position.x - _ow_last_pos.x, 0.0, _player.global_position.z - _ow_last_pos.z).length()
+		if moved < 25.0:
+			_ow_distance_m += moved
+		_ow_last_pos = _player.global_position
+		var best_idx := _nearest_wp(_player.global_position)
+		if GameState.waypoints.size() > 0:
+			_player.set_safe_checkpoint(GameState.waypoints[best_idx], _wp_heading(best_idx))
 
 	_update_progress_and_hud()
 
@@ -232,7 +260,46 @@ func _finish_race() -> void:
 			rank += 1
 	_hud.show_finish(rank, _race_time, _best_lap_time)
 
+func _restart_current_mode() -> void:
+	if _open_world:
+		GameState.go_to_open_world()
+	else:
+		GameState.go_to_race()
+
+func _get_zone_name(pos: Vector3) -> String:
+	var wps := GameState.waypoints
+	if wps.is_empty():
+		return "MONZA PARK"
+	if pos.x > 200.0 and pos.x < 480.0 and pos.z < 252.0 and pos.z > 234.0:
+		return "PIT LANE"
+	var idx := _nearest_wp(pos)
+	var dist_to_road := Vector2(pos.x - wps[idx].x, pos.z - wps[idx].z).length()
+	if dist_to_road > 24.0:
+		return "PARK INFIELD"
+	var frac := float(idx) / float(wps.size())
+	if frac < 0.08 or frac > 0.92:
+		return "MAIN STRAIGHT"
+	elif frac < 0.22:
+		return "CURVA GRANDE"
+	elif frac < 0.36:
+		return "ROGGIA CHICANE"
+	elif frac < 0.50:
+		return "LESMO FOREST"
+	elif frac < 0.68:
+		return "SERRAGLIO"
+	elif frac < 0.80:
+		return "VARIANTE ASCARI"
+	return "PARABOLICA"
+
 func _update_progress_and_hud() -> void:
+	var markers: Array = [{"pos": _player.global_position, "is_player": true}]
+	for ai in _ai_cars:
+		markers.append({"pos": ai.global_position, "is_player": false})
+
+	if _open_world:
+		_hud.update_open_world_hud(_player, _ow_distance_m / 1000.0, _get_zone_name(_player.global_position), markers)
+		return
+
 	var standings: Array = []
 	standings.append({"name": _player.driver_name, "prog": _player.track_progress, "is_player": true, "gap": 0.0})
 	for ai in _ai_cars:
@@ -241,10 +308,6 @@ func _update_progress_and_hud() -> void:
 	var lead_prog: float = standings[0]["prog"]
 	for e in standings:
 		e["gap"] = maxf(0.0, (lead_prog - float(e["prog"])) * 0.45)
-
-	var markers: Array = [{"pos": _player.global_position, "is_player": true}]
-	for ai in _ai_cars:
-		markers.append({"pos": ai.global_position, "is_player": false})
 
 	var cur_lap_t := maxf(0.0, _race_time - _lap_start_time) if _race_phase == 1 else 0.0
 	_hud.update_hud(_player, standings, cur_lap_t, _last_lap_time, _best_lap_time, markers)

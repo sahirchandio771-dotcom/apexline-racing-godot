@@ -68,13 +68,15 @@ func _physics_process(delta: float) -> void:
 	var next_tgt := wps[(_target_wp + 2) % wps.size()]
 	var seg_dir := (next_tgt - tgt).normalized()
 	var perp := Vector3(-seg_dir.z, 0.0, seg_dir.x)
-	var aim_pt := tgt + perp * racing_line_offset
+	# Clamp racing line safely inside the road track width
+	var safe_offset := clampf(racing_line_offset, -4.2, 4.2)
+	var aim_pt := tgt + perp * safe_offset
 
 	var to_aim := aim_pt - global_position
 	to_aim.y = 0.0
-	if to_aim.length() < 24.0:
+	if to_aim.length() < 16.0:
 		_target_wp = (_target_wp + 1) % wps.size()
-		aim_pt = wps[_target_wp] + perp * racing_line_offset
+		aim_pt = wps[_target_wp] + perp * safe_offset
 		to_aim = aim_pt - global_position
 		to_aim.y = 0.0
 
@@ -110,16 +112,82 @@ func _physics_process(delta: float) -> void:
 	speed_ms = clampf(speed_ms + accel * delta, 8.0, maxf(16.0, target_spd))
 
 	# Smooth steering turn toward next waypoint
-	var max_turn := 2.35 * delta
+	var max_turn := 2.45 * delta
 	_heading += clampf(yaw_diff, -max_turn, max_turn)
 
 	var fwd := Vector3(-sin(_heading), 0.0, -cos(_heading))
-	global_position += fwd * speed_ms * delta
+	var step_move := fwd * speed_ms * delta
+	var steps := maxi(1, int(ceil(step_move.length() / 0.8)))
+	for _s in range(steps):
+		global_position += step_move / float(steps)
+		_resolve_ai_collisions()
+
+	# Keep AI strictly inside the visible asphalt road guardrails!
+	var wn := wps.size()
+	var nearest_pt := global_position
+	var best_d2 := 1e12
+	for i in range(wn):
+		var a := wps[i]
+		var b := wps[(i + 1) % wn]
+		var abx := b.x - a.x
+		var abz := b.z - a.z
+		var ab2 := abx * abx + abz * abz
+		var t := 0.0
+		if ab2 > 0.001:
+			t = clampf(((global_position.x - a.x) * abx + (global_position.z - a.z) * abz) / ab2, 0.0, 1.0)
+		var cx := a.x + abx * t
+		var cz := a.z + abz * t
+		var dx := global_position.x - cx
+		var dz := global_position.z - cz
+		var d2 := dx * dx + dz * dz
+		if d2 < best_d2:
+			best_d2 = d2
+			nearest_pt = Vector3(cx, global_position.y, cz)
+	var off := Vector3(global_position.x - nearest_pt.x, 0.0, global_position.z - nearest_pt.z)
+	if off.length() > 8.8:
+		var clamped := off.normalized() * 8.8
+		global_position.x = nearest_pt.x + clamped.x
+		global_position.z = nearest_pt.z + clamped.z
+		speed_ms *= 0.86
 
 	for mat in _brake_mats:
 		mat.emission_energy_multiplier = 6.5 if braking else 1.2
 
 	_snap_to_road(delta)
+
+func _resolve_ai_collisions() -> void:
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return
+	var fwd := Vector3(-sin(_heading), 0.0, -cos(_heading))
+	var right := Vector3(cos(_heading), 0.0, -sin(_heading))
+	var probes := [
+		[fwd, 2.35],
+		[-fwd, 2.35],
+		[right, 1.15],
+		[-right, 1.15],
+	]
+	for h_off in [0.38, 0.88]:
+		var origin := global_position + Vector3(0.0, h_off, 0.0)
+		for p in probes:
+			var dir: Vector3 = p[0]
+			var max_len: float = p[1]
+			var q := PhysicsRayQueryParameters3D.create(origin, origin + dir * max_len, 1)
+			var hit := space.intersect_ray(q)
+			if hit.is_empty():
+				continue
+			var n: Vector3 = hit.normal
+			if absf(n.y) > 0.56:
+				continue
+			var hn := Vector3(n.x, 0.0, n.z)
+			if hn.length_squared() < 0.001:
+				continue
+			hn = hn.normalized()
+			var pen := max_len - origin.distance_to(hit.position)
+			if pen > 0.0:
+				global_position += hn * (pen + 0.05)
+				origin = global_position + Vector3(0.0, h_off, 0.0)
+				speed_ms = maxf(6.0, speed_ms * 0.78)
 
 func _snap_to_road(delta: float) -> void:
 	var space := get_world_3d().direct_space_state

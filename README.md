@@ -29,8 +29,13 @@ High-graphics Forza-style circuit racing game built in **Godot Engine 4.3+** fea
 | `R` | Reset Car to Track |
 | `Esc` | Pause Menu |
 
-## Android Mobile Export & Touch Controls
-- **Touch Controls** are built in and automatically appear on Android/touch screens!
-- To test mobile controls on Laptop: go to **Settings → MOBILE TOUCH: ALWAYS ON** (or click `TOUCH: AUTO` at the bottom-right of the Main Menu).
-- Minimap is positioned higher on the left side right above the `<` `>` steering buttons so nothing overlaps.
-- To export an APK: in Godot open **Project → Export → Add → Android** and use the **Mobile** renderer (already configured with ETC2/ASTC texture compression).
+## Game Modes
+- **RACE** — 6-car Monza GP race (`Red McLaren 765LT` vs 5 AI rivals) with visible solid full-circuit guardrails so cars stay strictly on the asphalt road, 5-light starting gantry countdown, leaderboard, and lap times.
+- **OPEN WORLD (Free Roam)** — Instant open driving around Monza park, pit lane, and circuit with no countdown, no AI blocking, live **Zone Name**, and **KM Driven** counter!
+- **GARAGE** — Interactive showroom with 360° orbit camera and custom clearcoat paint switcher.
+
+## Android Mobile / AAB Export & Touch Controls
+- **BIG Steering Buttons (`◀` `▶`, 148×132 px)** on bottom-left right beneath the raised Minimap.
+- **Clean 2-Pedal Layout** on bottom-right: **BIG `GAS` pedal** + **SMALLER `BRAKE` pedal** (no nitro/drift button clutter!).
+- To test mobile controls on Laptop: **Settings → MOBILE TOUCH: ALWAYS ON** (or click `TOUCH: AUTO` at the bottom-right of Main Menu).
+- To export **Android AAB / APK**: in Godot open **Project → Export → Add → Android** (enable *Use Gradle Build* & *Export Format: AAB* for Google Play). Mobile renderer + ETC2/ASTC texture compression are already configured!

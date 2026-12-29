@@ -14,6 +14,7 @@ var _rival_car: Node3D
 var _time: float = 0.0
 var _launching: bool = false
 var _launch_t: float = 0.0
+var _target_mode: int = 0 # 0=RACE, 1=OPEN WORLD
 
 var _menu_buttons: Array[Button] = []
 var _selected_idx: int = 0
@@ -86,7 +87,10 @@ func _process(delta: float) -> void:
 		_cam.fov = lerpf(42.0, 52.0, ease_p)
 		_fade_rect.color.a = clampf((p - 0.35) / 0.65, 0.0, 1.0)
 		if p >= 1.0:
-			GameState.go_to_race()
+			if _target_mode == 1:
+				GameState.go_to_open_world()
+			else:
+				GameState.go_to_race()
 		return
 
 	# Subtle cinematic camera breathing drift (exact AAA showroom feel)
@@ -110,9 +114,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("ui_accept"):
 		_menu_buttons[_selected_idx].pressed.emit()
 
-func _start_race_animation() -> void:
+func _start_race_animation(mode: int = 0) -> void:
 	if _launching:
 		return
+	_target_mode = mode
 	_launching = true
 	_launch_t = 0.0
 
@@ -198,7 +203,8 @@ func _build_ui() -> void:
 	vbox.add_child(spacer)
 
 	var items := [
-		["RACE", func(): _start_race_animation()],
+		["RACE", func(): _start_race_animation(0)],
+		["OPEN WORLD", func(): _start_race_animation(1)],
 		["GARAGE", func(): GameState.go_to_garage()],
 		["SETTINGS", func(): _settings_panel.visible = true; _controls_panel.visible = false],
 		["CONTROLS", func(): _controls_panel.visible = true; _settings_panel.visible = false],
@@ -209,8 +215,8 @@ func _build_ui() -> void:
 		var b := Button.new()
 		b.text = items[i][0]
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.custom_minimum_size = Vector2(280, 48)
-		b.add_theme_font_size_override("font_size", 24)
+		b.custom_minimum_size = Vector2(280, 46)
+		b.add_theme_font_size_override("font_size", 22)
 		var idx := i
 		b.mouse_entered.connect(func(): _highlight_button(idx))
 		b.pressed.connect(items[i][1])
@@ -225,7 +231,7 @@ func _build_ui() -> void:
 	cl.add_child(bottom_bar)
 
 	var hint := Label.new()
-	hint.text = "Arrows / WASD  Move     Enter  Select     Touch Ready"
+	hint.text = "Arrows / WASD  Move     Enter  Select     Drag Screen  360° Cam"
 	hint.add_theme_font_size_override("font_size", 14)
 	hint.add_theme_color_override("font_color", Color(0.88, 0.90, 0.94, 0.88))
 	bottom_bar.add_child(hint)
@@ -233,13 +239,14 @@ func _build_ui() -> void:
 	# Quick bottom pill buttons on bottom-right for fast mobile/desktop taps
 	var quick_row := HBoxContainer.new()
 	quick_row.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	quick_row.position = Vector2(-360, -64)
+	quick_row.position = Vector2(-468, -64)
 	quick_row.add_theme_constant_override("separation", 10)
 	cl.add_child(quick_row)
 
 	for q in [
-		["QUICK RACE", func(): _start_race_animation()],
-		["SHOWROOM", func(): GameState.go_to_garage()],
+		["RACE", func(): _start_race_animation(0)],
+		["FREE ROAM", func(): _start_race_animation(1)],
+		["GARAGE", func(): GameState.go_to_garage()],
 		["TOUCH: %s" % ("ON" if GameState.should_show_mobile_controls() else "AUTO"), Callable(self, "_toggle_touch_mode")],
 	]:
 		var qb := Button.new()
@@ -394,7 +401,7 @@ func _build_controls_panel(cl: CanvasLayer) -> void:
 	vb.add_child(hdr)
 
 	var body := Label.new()
-	body.text = "LAPTOP / KEYBOARD:\n  W / Up Arrow       Accelerate\n  S / Down Arrow     Brake / Reverse\n  A / D or Arrows    Steer Left / Right\n  Space              Handbrake / Drift\n  Left Shift         Nitro Boost\n  Mouse Drag / Wheel Move Camera 360° & Zoom\n  V                  Recenter Camera Behind Car\n  C                  Switch Camera Angle\n  R                  Reset Car to Track\n  Esc                Pause Menu\n\nMOBILE TOUCH:\n  Swipe Screen       Move Camera 360° Around Car\n  <  >   Bottom-Left Steering (below Minimap)\n  GAS / BRK / HB / NOS   Bottom-Right Pedals"
+	body.text = "LAPTOP / KEYBOARD:\n  W / Up Arrow       Accelerate\n  S / Down Arrow     Brake / Reverse\n  A / D or Arrows    Steer Left / Right\n  Space              Handbrake / Drift\n  Mouse Drag / Wheel Move Camera 360° & Zoom\n  V                  Recenter Camera Behind Car\n  C                  Switch Camera Angle\n  R                  Reset Car to Track\n  Esc                Pause Menu\n\nMOBILE TOUCH:\n  Swipe Screen       Move Camera 360° Around Car\n  ◀  ▶               BIG Steering Buttons (Bottom-Left)\n  GAS / BRAKE        Big Race Pedal + Small Brake Pedal"
 	body.add_theme_font_size_override("font_size", 15)
 	vb.add_child(body)
 

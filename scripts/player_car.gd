@@ -242,7 +242,7 @@ func _resolve_world_collisions() -> bool:
 	]
 
 	var hit_any := false
-	for h_off in [0.68, 1.18]: # bumper height + mid-body/barrier height
+	for h_off in [0.34, 0.72, 1.18]: # low curbs/small props + bumper + mid-body/barrier height!
 		var origin := global_position + Vector3(0.0, h_off, 0.0)
 		for p in probes:
 			var dir: Vector3 = p[0]
@@ -252,8 +252,8 @@ func _resolve_world_collisions() -> bool:
 			if hit.is_empty():
 				continue
 			var n: Vector3 = hit.normal
-			# Ignore flat road / slight curb slopes so only real walls/barriers/buildings stop the car!
-			if absf(n.y) > 0.60:
+			# Ignore flat road / driveable slopes; catch even angled barriers, curbs & small props!
+			if absf(n.y) > 0.56:
 				continue
 			var hn := Vector3(n.x, 0.0, n.z)
 			if hn.length_squared() < 0.001:
@@ -263,14 +263,50 @@ func _resolve_world_collisions() -> bool:
 			var pen := max_len - dist
 			if pen > 0.0:
 				hit_any = true
-				# Push car solidly OUT of the wall/barrier/building
-				global_position += hn * (pen + 0.03)
+				# Push car solidly OUT of the wall/barrier/small object
+				global_position += hn * (pen + 0.04)
 				origin = global_position + Vector3(0.0, h_off, 0.0)
-				# Slide velocity along wall tangent + slight realistic impact bounce & speed scrub
+				# Slide velocity along wall tangent + crisp bump & speed loss
 				var vn := velocity.dot(hn)
 				if vn < 0.0:
-					velocity -= hn * (vn * 1.18)
-					velocity *= 0.84
+					velocity -= hn * (vn * 1.22)
+					velocity *= 0.80
+
+	# In RACE mode only, enforce strict stay-on-road containment matching the visible guardrails!
+	if GameState.game_mode == 0 and GameState.waypoints.size() > 8:
+		var wps := GameState.waypoints
+		var wn := wps.size()
+		var best_d2 := 1e12
+		var nearest_pt := global_position
+		for i in range(wn):
+			var a := wps[i]
+			var b := wps[(i + 1) % wn]
+			var abx := b.x - a.x
+			var abz := b.z - a.z
+			var ab2 := abx * abx + abz * abz
+			var t := 0.0
+			if ab2 > 0.001:
+				t = clampf(((global_position.x - a.x) * abx + (global_position.z - a.z) * abz) / ab2, 0.0, 1.0)
+			var cx := a.x + abx * t
+			var cz := a.z + abz * t
+			var dx := global_position.x - cx
+			var dz := global_position.z - cz
+			var d2 := dx * dx + dz * dz
+			if d2 < best_d2:
+				best_d2 = d2
+				nearest_pt = Vector3(cx, global_position.y, cz)
+		var max_from_center := 10.6
+		var flat_off := Vector3(global_position.x - nearest_pt.x, 0.0, global_position.z - nearest_pt.z)
+		var off_dist := flat_off.length()
+		if off_dist > max_from_center:
+			var inward := -flat_off / off_dist
+			global_position.x = nearest_pt.x + flat_off.x / off_dist * max_from_center
+			global_position.z = nearest_pt.z + flat_off.z / off_dist * max_from_center
+			var v_out := velocity.dot(-inward)
+			if v_out > 0.0:
+				velocity += inward * (v_out * 1.25)
+				velocity *= 0.82
+			hit_any = true
 	return hit_any
 
 func _snap_to_road(delta: float) -> void:
