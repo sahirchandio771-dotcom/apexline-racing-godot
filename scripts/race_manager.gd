@@ -152,17 +152,36 @@ func _resolve_car_bumps() -> void:
 			var b := all_cars[j]
 			var diff := a.global_position - b.global_position
 			diff.y = 0.0
-			var dist := diff.length()
-			var min_dist := 3.2
-			if dist > 0.01 and dist < min_dist:
-				var n := diff / dist
-				var overlap := (min_dist - dist) * 0.5
-				a.global_position += n * overlap
-				b.global_position -= n * overlap
+			if diff.length_squared() > 26.0 or diff.length_squared() < 0.0001:
+				continue
+			# Express separation in car A's local frame (2.25m wide x 4.8m long hull)
+			var right_a := a.global_transform.basis.x
+			right_a.y = 0.0
+			right_a = right_a.normalized()
+			var fwd_a := -a.global_transform.basis.z
+			fwd_a.y = 0.0
+			fwd_a = fwd_a.normalized()
+			var lx := diff.dot(right_a)
+			var lz := diff.dot(fwd_a)
+			var half_w := 2.25
+			var half_l := 4.75
+			if absf(lx) < half_w and absf(lz) < half_l:
+				var pen_x := half_w - absf(lx)
+				var pen_z := half_l - absf(lz)
+				var push_dir: Vector3
+				var pen: float
+				if pen_x < pen_z:
+					push_dir = right_a * (1.0 if lx >= 0.0 else -1.0)
+					pen = pen_x
+				else:
+					push_dir = fwd_a * (1.0 if lz >= 0.0 else -1.0)
+					pen = pen_z
+				a.global_position += push_dir * (pen * 0.55)
+				b.global_position -= push_dir * (pen * 0.45)
 				if a == _player:
-					_player.apply_bump(n * 8.5)
+					_player.apply_bump(push_dir * 6.5)
 				elif b == _player:
-					_player.apply_bump(-n * 8.5)
+					_player.apply_bump(-push_dir * 6.5)
 
 func _check_laps() -> void:
 	var wps := GameState.waypoints

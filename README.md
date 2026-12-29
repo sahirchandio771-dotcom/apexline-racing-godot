@@ -23,7 +23,9 @@ High-graphics Forza-style circuit racing game built in **Godot Engine 4.3+** fea
 | `A` / `D` or `Left` / `Right` | Steer |
 | `Space` | Handbrake / Drift |
 | `Left Shift` | Nitro Boost |
-| `C` | Switch Camera (4 angles: Chase Far, Chase Near, Hood, Bumper) |
+| `C` | Switch Camera (4 angles: Close Hero, Tight Chase, Hood, Bumper) |
+| `Mouse Drag / Wheel` | Move Camera 360° Around Car & Zoom In/Out |
+| `V` | Recenter Camera Behind Car |
 | `R` | Reset Car to Track |
 | `Esc` | Pause Menu |
 

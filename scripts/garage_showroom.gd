@@ -82,10 +82,42 @@ func _setup_camera() -> void:
 	add_child(_cam)
 	_cam.make_current()
 
+var _pitch: float = 0.28
+var _zoom: float = 5.4
+var _dragging: bool = false
+var _active_touch: int = -1
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
+			_zoom = clampf(_zoom - 0.35, 3.2, 9.5)
+		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
+			_zoom = clampf(_zoom + 0.35, 3.2, 9.5)
+		elif mb.button_index == MOUSE_BUTTON_LEFT or mb.button_index == MOUSE_BUTTON_RIGHT:
+			_dragging = mb.pressed
+	elif event is InputEventMouseMotion and _dragging:
+		var mm := event as InputEventMouseMotion
+		_angle -= mm.relative.x * 0.009
+		_pitch = clampf(_pitch + mm.relative.y * 0.007, 0.08, 0.95)
+	elif event is InputEventScreenTouch:
+		var st := event as InputEventScreenTouch
+		if st.pressed and _active_touch == -1:
+			_active_touch = st.index
+			_dragging = true
+		elif not st.pressed and st.index == _active_touch:
+			_active_touch = -1
+			_dragging = false
+	elif event is InputEventScreenDrag and event.index == _active_touch:
+		_angle -= event.relative.x * 0.0095
+		_pitch = clampf(_pitch + event.relative.y * 0.0075, 0.08, 0.95)
+
 func _process(delta: float) -> void:
-	_angle += delta * 0.22
-	var dist := 6.2
-	_cam.position = Vector3(sin(_angle) * dist, 1.85, cos(_angle) * dist)
+	if not _dragging:
+		_angle += delta * 0.16
+	var h := cos(_pitch) * _zoom
+	var v := sin(_pitch) * _zoom + 0.45
+	_cam.position = Vector3(sin(_angle) * h, v, cos(_angle) * h)
 	_cam.look_at(Vector3(0.0, 0.68, 0.0), Vector3.UP)
 
 func _build_ui() -> void:

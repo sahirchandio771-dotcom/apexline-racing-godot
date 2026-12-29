@@ -6,15 +6,20 @@ extends Node3D
 
 @export var driver_name: String = "You"
 
-# Tuned Forza-feel supercar specs
-const MAX_SPEED_KMH := 338.0
+# Tuned Forza-feel supercar specs (controllable, punchy, realistic pace!)
+const MAX_SPEED_KMH := 205.0
 const MAX_SPEED_MS := MAX_SPEED_KMH / 3.6
-const REVERSE_MAX_MS := 18.0
-const ACCEL_BASE := 19.5
-const BRAKE_FORCE := 31.0
-const ENGINE_DRAG := 4.2
-const MAX_STEER_ANGLE := 0.54 # radians
-const GEAR_MAX_KMH := [0.0, 74.0, 126.0, 178.0, 228.0, 282.0, 350.0]
+const REVERSE_MAX_MS := 14.0
+const ACCEL_BASE := 11.4
+const BRAKE_FORCE := 24.5
+const ENGINE_DRAG := 3.6
+const MAX_STEER_ANGLE := 0.56 # radians
+const GEAR_MAX_KMH := [0.0, 42.0, 74.0, 108.0, 142.0, 174.0, 215.0]
+
+# Horizontal car collision hull radii (matches 4.60m x 1.98m McLaren 765LT)
+const COL_HALF_LEN := 2.38
+const COL_HALF_WID := 1.12
+const COL_DIAG := 2.15
 
 # Live telemetry read by HUD / camera / race manager / audio
 var velocity: Vector3 = Vector3.ZERO
@@ -134,37 +139,37 @@ func _update_driving_physics(delta: float) -> void:
 	else:
 		nitro_charge = minf(1.0, nitro_charge + delta * 0.08 + absf(drift_slip) * delta * 0.12)
 
-	# Acceleration curve tuned for punchy McLaren 765LT launch!
+	# Progressive controllable acceleration curve
 	var speed_ratio := clampf(absf(fwd_speed) / MAX_SPEED_MS, 0.0, 1.0)
-	var torque_curve := lerpf(1.32, 0.36, pow(speed_ratio, 0.85))
+	var torque_curve := lerpf(1.22, 0.34, pow(speed_ratio, 0.82))
 	var accel := ACCEL_BASE * torque_curve * throttle_input
 	if nitro_active:
-		accel *= 1.48
+		accel *= 1.32
 
 	# Traction Control light smoothing when cornering hard
 	tc_triggered = false
-	if GameState.tc_enabled and absf(steer_input) > 0.45 and throttle_input > 0.65 and fwd_speed > 18.0:
+	if GameState.tc_enabled and absf(steer_input) > 0.45 and throttle_input > 0.65 and fwd_speed > 14.0:
 		accel *= 0.88
 		tc_triggered = true
 
 	abs_triggered = false
 	if brake_input > 0.05:
-		if fwd_speed > 1.2:
+		if fwd_speed > 1.0:
 			var bforce := BRAKE_FORCE * brake_input
-			if GameState.abs_enabled and fwd_speed > 12.0:
-				bforce *= 1.06
+			if GameState.abs_enabled and fwd_speed > 10.0:
+				bforce *= 1.08
 				abs_triggered = true
 			accel -= bforce
 		else:
-			accel -= 11.5 * brake_input # smooth reverse
+			accel -= 9.5 * brake_input # smooth reverse
 
 	if handbrake_active:
-		accel -= signf(fwd_speed) * 14.5 * clampf(absf(fwd_speed) / 5.0, 0.0, 1.0)
+		accel -= signf(fwd_speed) * 13.0 * clampf(absf(fwd_speed) / 4.5, 0.0, 1.0)
 
 	# Aerodynamic + rolling drag
-	var drag := ENGINE_DRAG * (0.35 + speed_ratio * 1.9)
+	var drag := ENGINE_DRAG * (0.35 + speed_ratio * 1.85)
 	if throttle_input < 0.05 and brake_input < 0.05:
-		drag *= 1.8
+		drag *= 1.9
 
 	fwd_speed += accel * delta
 	if absf(fwd_speed) > 0.01:
@@ -173,25 +178,34 @@ func _update_driving_physics(delta: float) -> void:
 	fwd_speed = clampf(fwd_speed, -REVERSE_MAX_MS, cap)
 
 	# Speed-sensitive Forza steering feel
-	var steer_power := lerpf(1.05, 0.44, pow(speed_ratio, 0.72))
-	var turn_factor := clampf(absf(fwd_speed) / 8.5, 0.0, 1.0)
+	var steer_power := lerpf(1.08, 0.52, pow(speed_ratio, 0.72))
+	var turn_factor := clampf(absf(fwd_speed) / 6.5, 0.0, 1.0)
 	var reverse_sign := 1.0 if fwd_speed >= -0.3 else -1.0
 	var yaw_rate := steer_input * 2.15 * steer_power * turn_factor * reverse_sign
-	if handbrake_active and absf(fwd_speed) > 8.0:
-		yaw_rate *= 1.55
+	if handbrake_active and absf(fwd_speed) > 7.0:
+		yaw_rate *= 1.50
 	_heading += yaw_rate * delta
 
 	# Recompute basis with new heading & apply controlled Forza-style lateral grip (fun drift!)
 	var new_fwd := Vector3(-sin(_heading), 0.0, -cos(_heading))
 	var new_right := Vector3(cos(_heading), 0.0, -sin(_heading))
 
-	var grip := 2.8 if handbrake_active else (7.6 if GameState.tc_enabled else 5.8)
-	if absf(lat_speed) > 4.5:
+	var grip := 3.0 if handbrake_active else (8.0 if GameState.tc_enabled else 6.0)
+	if absf(lat_speed) > 4.0:
 		grip *= 0.85
 	lat_speed = lerpf(lat_speed, 0.0, clampf(grip * delta, 0.0, 1.0))
 
 	velocity = new_fwd * fwd_speed + new_right * lat_speed
-	global_position += Vector3(velocity.x, 0.0, velocity.z) * delta
+
+	# Sub-stepped movement + 8-direction solid wall collision (ZERO clipping through walls/barriers!)
+	var move_vec := Vector3(velocity.x, 0.0, velocity.z) * delta
+	var move_dist := move_vec.length()
+	var steps := maxi(1, int(ceil(move_dist / 0.65)))
+	var step_delta := move_vec / float(steps)
+	for _s in range(steps):
+		global_position += step_delta
+		if _resolve_world_collisions():
+			step_delta = Vector3(velocity.x, 0.0, velocity.z) * (delta / float(steps))
 
 	# Soft invisible track corridor nudge near extreme outer edge so car never falls into void
 	if global_position.length() > 1950.0:
@@ -199,13 +213,65 @@ func _update_driving_physics(delta: float) -> void:
 
 	speed_ms = velocity.length()
 	speed_kmh = speed_ms * 3.6
-	drift_slip = clampf(absf(lat_speed) / 14.0, 0.0, 1.0)
+	drift_slip = clampf(absf(lat_speed) / 11.0, 0.0, 1.0)
 
 	# Keep safe from long stalls
 	if absf(fwd_speed) < 0.5 and throttle_input > 0.5:
 		_stuck_timer += delta
 	else:
 		_stuck_timer = 0.0
+
+func _resolve_world_collisions() -> bool:
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return false
+
+	var fwd := Vector3(-sin(_heading), 0.0, -cos(_heading))
+	var right := Vector3(cos(_heading), 0.0, -sin(_heading))
+
+	# 8 horizontal probe directions covering full supercar footprint
+	var probes := [
+		[fwd, COL_HALF_LEN],
+		[-fwd, COL_HALF_LEN],
+		[right, COL_HALF_WID],
+		[-right, COL_HALF_WID],
+		[(fwd + right * 0.58).normalized(), COL_DIAG],
+		[(fwd - right * 0.58).normalized(), COL_DIAG],
+		[(-fwd + right * 0.58).normalized(), COL_DIAG],
+		[(-fwd - right * 0.58).normalized(), COL_DIAG],
+	]
+
+	var hit_any := false
+	for h_off in [0.68, 1.18]: # bumper height + mid-body/barrier height
+		var origin := global_position + Vector3(0.0, h_off, 0.0)
+		for p in probes:
+			var dir: Vector3 = p[0]
+			var max_len: float = p[1]
+			var q := PhysicsRayQueryParameters3D.create(origin, origin + dir * max_len, 1)
+			var hit := space.intersect_ray(q)
+			if hit.is_empty():
+				continue
+			var n: Vector3 = hit.normal
+			# Ignore flat road / slight curb slopes so only real walls/barriers/buildings stop the car!
+			if absf(n.y) > 0.60:
+				continue
+			var hn := Vector3(n.x, 0.0, n.z)
+			if hn.length_squared() < 0.001:
+				continue
+			hn = hn.normalized()
+			var dist := origin.distance_to(hit.position)
+			var pen := max_len - dist
+			if pen > 0.0:
+				hit_any = true
+				# Push car solidly OUT of the wall/barrier/building
+				global_position += hn * (pen + 0.03)
+				origin = global_position + Vector3(0.0, h_off, 0.0)
+				# Slide velocity along wall tangent + slight realistic impact bounce & speed scrub
+				var vn := velocity.dot(hn)
+				if vn < 0.0:
+					velocity -= hn * (vn * 1.18)
+					velocity *= 0.84
+	return hit_any
 
 func _snap_to_road(delta: float) -> void:
 	var space := get_world_3d().direct_space_state

@@ -394,7 +394,7 @@ func _build_controls_panel(cl: CanvasLayer) -> void:
 	vb.add_child(hdr)
 
 	var body := Label.new()
-	body.text = "LAPTOP / KEYBOARD:\n  W / Up Arrow       Accelerate\n  S / Down Arrow     Brake / Reverse\n  A / D or Arrows    Steer Left / Right\n  Space              Handbrake / Drift\n  Left Shift         Nitro Boost\n  C                  Switch Camera\n  R                  Reset Car to Track\n  Esc                Pause Menu\n\nMOBILE TOUCH:\n  <  >   Bottom-Left Steering (below Minimap)\n  GAS / BRK / HB / NOS   Bottom-Right Pedals"
+	body.text = "LAPTOP / KEYBOARD:\n  W / Up Arrow       Accelerate\n  S / Down Arrow     Brake / Reverse\n  A / D or Arrows    Steer Left / Right\n  Space              Handbrake / Drift\n  Left Shift         Nitro Boost\n  Mouse Drag / Wheel Move Camera 360° & Zoom\n  V                  Recenter Camera Behind Car\n  C                  Switch Camera Angle\n  R                  Reset Car to Track\n  Esc                Pause Menu\n\nMOBILE TOUCH:\n  Swipe Screen       Move Camera 360° Around Car\n  <  >   Bottom-Left Steering (below Minimap)\n  GAS / BRK / HB / NOS   Bottom-Right Pedals"
 	body.add_theme_font_size_override("font_size", 15)
 	vb.add_child(body)
 

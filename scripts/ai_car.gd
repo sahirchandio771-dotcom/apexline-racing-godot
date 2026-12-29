@@ -30,8 +30,8 @@ func setup(spawn_pos: Vector3, spawn_heading: float, dname: String, car_key: Str
 	skill_factor = skill
 	_player_ref = player
 
-	var diff_mult := 0.88 if GameState.ai_difficulty == 0 else (1.0 if GameState.ai_difficulty == 1 else 1.12)
-	base_top_speed_ms = (66.0 + skill * 15.0) * diff_mult
+	var diff_mult := 0.86 if GameState.ai_difficulty == 0 else (1.0 if GameState.ai_difficulty == 1 else 1.15)
+	base_top_speed_ms = (37.0 + skill * 12.0) * diff_mult
 
 	var built := CarVisualLoader.build_car_visual(car_key, color, false)
 	add_child(built["root"])
@@ -105,9 +105,9 @@ func _physics_process(delta: float) -> void:
 		elif prog_gap < -180.0:
 			target_spd *= 1.12
 
-	var braking := speed_ms > target_spd + 2.5
-	var accel := 15.5 if not braking else -22.0
-	speed_ms = clampf(speed_ms + accel * delta, 10.0, maxf(18.0, target_spd))
+	var braking := speed_ms > target_spd + 2.0
+	var accel := 9.8 if not braking else -18.0
+	speed_ms = clampf(speed_ms + accel * delta, 8.0, maxf(16.0, target_spd))
 
 	# Smooth steering turn toward next waypoint
 	var max_turn := 2.35 * delta

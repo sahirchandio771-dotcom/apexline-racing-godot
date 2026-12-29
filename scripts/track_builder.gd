@@ -156,12 +156,13 @@ func _build_start_finish_gantry(spos: Vector3, center_z: float) -> void:
 	var height := 8.8
 	var truss_h := 1.65
 
-	# Two side steel support towers
+	# Two side steel support towers (with solid BoxShape3D collision!)
 	for side: float in [-1.0, 1.0]:
 		var tower_z: float = side * (span * 0.5)
 		for dx in [-0.65, 0.65]:
 			var post := _make_box(Vector3(0.32, height, 0.32), steel, Vector3(dx, height * 0.5, tower_z))
 			gantry.add_child(post)
+		gantry.add_child(_make_box_collider(Vector3(1.8, height, 0.9), Vector3(0.0, height * 0.5, tower_z)))
 		for hy in [2.2, 4.4, 6.6, 8.6]:
 			gantry.add_child(_make_box(Vector3(1.5, 0.18, 0.22), steel, Vector3(0, hy, tower_z)))
 
@@ -311,8 +312,9 @@ func _build_grandstands(start_x: float, center_z: float) -> void:
 		stands_root.add_child(grp)
 
 		var w := 45.0
-		# Concrete lower wall
+		# Concrete lower wall + solid collider
 		grp.add_child(_make_box(Vector3(w, 2.1, 1.2), concrete, Vector3(0, 1.05, 0.6)))
+		grp.add_child(_make_box_collider(Vector3(w, 12.0, 14.0), Vector3(0, 6.0, 6.5)))
 		# 7 tiered seating steps rising backwards (+Z)
 		for row in range(7):
 			var rz := 1.8 + float(row) * 1.45
@@ -341,7 +343,7 @@ func _build_pit_wall_and_banners(start_x: float, center_z: float) -> void:
 	banner_mat.albedo_texture = _make_sponsor_barrier_texture()
 	banner_mat.roughness = 0.65
 
-	# Line both edges of the main straight cleanly with crisp racing sponsor walls
+	# Line both edges of the main straight cleanly with SOLID racing sponsor walls!
 	for i in range(-8, 10):
 		var bx := start_x + float(i) * 14.5
 		var t_slope := (bx - 280.0) / 200.0
@@ -349,8 +351,10 @@ func _build_pit_wall_and_banners(start_x: float, center_z: float) -> void:
 
 		# Left track wall (+Z = center + 12.8)
 		barriers.add_child(_make_box(Vector3(14.3, 1.28, 0.55), banner_mat, Vector3(bx, by + 0.64, center_z + 12.8)))
+		barriers.add_child(_make_box_collider(Vector3(14.5, 2.6, 0.9), Vector3(bx, by + 1.3, center_z + 12.8)))
 		# Right pit wall (-Z = center - 11.4)
 		barriers.add_child(_make_box(Vector3(14.3, 1.15, 0.45), banner_mat, Vector3(bx, by + 0.58, center_z - 11.4)))
+		barriers.add_child(_make_box_collider(Vector3(14.5, 2.6, 0.9), Vector3(bx, by + 1.3, center_z - 11.4)))
 
 func _build_extra_pine_trees(for_menu: bool) -> void:
 	var packed := load(PINE_PATH) as PackedScene
@@ -443,6 +447,18 @@ func _make_box(size: Vector3, mat: Material, pos: Vector3) -> MeshInstance3D:
 	mi.material_override = mat
 	mi.position = pos
 	return mi
+
+func _make_box_collider(size: Vector3, pos: Vector3) -> StaticBody3D:
+	var sb := StaticBody3D.new()
+	sb.collision_layer = 1
+	sb.collision_mask = 0
+	sb.position = pos
+	var cs := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = size
+	cs.shape = shape
+	sb.add_child(cs)
+	return sb
 
 func _collect_meshes(node: Node, out: Array[MeshInstance3D]) -> void:
 	if node is MeshInstance3D:
